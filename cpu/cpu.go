@@ -132,7 +132,7 @@ func (mmu *MMU) Traducir(pid int, dirLogica uint32) (dirFisica uint32, err error
 		return 0, err // puede ser page fault
 	}
 
-	Logger.Info("PID: %d - OBTENER MARCO - Página: %d - Marco: %d", pid, parsed.Pagina, marco)
+	Logger.Info(fmt.Sprintf("PID: %d - OBTENER MARCO - Página: %d - Marco: %d", pid, parsed.Pagina, marco))
 	// 3. Guardar en TLB
 	if configM.TLBEntries > 0 {
 		mmu.TLB.Agregar(pid, parsed.Pagina, marco)
@@ -229,11 +229,6 @@ func (mmu *MMU) ConsultarPaginaEnMemoria(pid int, pagina uint32) (uint32, error)
 		return 0, err
 	}
 
-	// if respuesta.Frame ==  {
-	// 	slog.Error("Frame vacío obtenido de Memoria")
-	// 	Logger.Error("Frame vacío obtenido de Memoria")
-	// }
-
 	if err := json.NewDecoder(resp.Body).Decode(&respuesta); err != nil {
 		return 0, err
 	}
@@ -288,12 +283,12 @@ func (cache *CachePaginas) ObtenerPagina(pid int, pagina uint32, mmu *MMU) ([]by
 		entrada := &cache.Entradas[i]
 		if entrada.PID == pid && entrada.Pagina == pagina {
 			entrada.Uso = true
-			Logger.Info("PID: %d - Cache Hit - Página: %d", pid, pagina)
+			Logger.Info(fmt.Sprintf("PID: %d - Cache Hit - Página: %d", pid, pagina))
 			return entrada.Contenido, nil
 		}
 	}
 
-	Logger.Info("PID: %d - Cache Miss - Página: %d", pid, pagina)
+	Logger.Info(fmt.Sprintf("PID: %d - Cache Miss - Página: %d", pid, pagina))
 
 	// 2. Pedir página a Memoria
 	contenido, err := mmu.PedirContenidoPagina(pid, pagina)
@@ -309,7 +304,7 @@ func (cache *CachePaginas) ObtenerPagina(pid int, pagina uint32, mmu *MMU) ([]by
 			Contenido: contenido,
 			Uso:       true,
 		}
-		Logger.Info("PID: %d - Cache Add - Página: %d", pid, pagina)
+		Logger.Info(fmt.Sprintf("PID: %d - Cache Add - Página: %d", pid, pagina))
 		cache.Entradas = append(cache.Entradas, nueva)
 		return nueva.Contenido, nil
 	}
@@ -349,7 +344,7 @@ func (cache *CachePaginas) ObtenerPagina(pid int, pagina uint32, mmu *MMU) ([]by
 							Uso:       true,
 						}
 						cache.punteroClock = (cache.punteroClock + 1) % cache.MaxEntradas
-						Logger.Info("CACHE: Victima encontrada- Entrada modificada - Reemplazo página exitoso - PID: %d Página: %d", entrada.PID, entrada.Pagina)
+						Logger.Info(fmt.Sprintf("CACHE: Victima encontrada- Entrada modificada - Reemplazo página exitoso - PID: %d Página: %d", entrada.PID, entrada.Pagina))
 						return entrada.Contenido, nil
 					}
 					cache.punteroClock = (cache.punteroClock + 1) % cache.MaxEntradas
@@ -359,7 +354,7 @@ func (cache *CachePaginas) ObtenerPagina(pid int, pagina uint32, mmu *MMU) ([]by
 				for i := 0; i < cache.MaxEntradas; i++ {
 					entrada := &cache.Entradas[cache.punteroClock]
 					if !entrada.Uso && entrada.Modificado {
-						Logger.Info("CACHE: Victima encontrada , escribiendo en Memoria - PID: %d Página: %d", entrada.PID, entrada.Pagina)
+						Logger.Info(fmt.Sprintf("CACHE: Victima encontrada , escribiendo en Memoria - PID: %d Página: %d", entrada.PID, entrada.Pagina))
 						dirFisica, err := mmu.Traducir(entrada.PID, entrada.Pagina*uint32(mmu.TamPagina))
 						if err == nil {
 							//POST
@@ -374,7 +369,7 @@ func (cache *CachePaginas) ObtenerPagina(pid int, pagina uint32, mmu *MMU) ([]by
 						}
 
 						frame := dirFisica / mmu.TamPagina //no hay offset, dirFisica es multiplo de tamPagina
-						Logger.Info("PID: %d - Memory Update - Página: %d - Frame: %d", entrada.PID, entrada.Pagina, frame)
+						Logger.Info(fmt.Sprintf("PID: %d - Memory Update - Página: %d - Frame: %d", entrada.PID, entrada.Pagina, frame))
 						cache.punteroClock = (cache.punteroClock + 1) % cache.MaxEntradas
 						return entrada.Contenido, nil
 					}
@@ -404,17 +399,17 @@ func (mmu *MMU) EscribirEnMemoria(dirFisica uint32, contenido []byte) error {
 	url := fmt.Sprintf("http://%s:%d/escribir_memoria_usuario", configM.IPMemory, configM.PortMemory)
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
-		Logger.Info("fallo al hacer POST a Memoria: %w", err)
+		Logger.Info(fmt.Sprintf("fallo al hacer POST a Memoria: %w", err))
 		return fmt.Errorf("fallo al hacer POST a Memoria: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		Logger.Info("Memoria respondió con error: %s", resp.Status)
+		Logger.Info(fmt.Sprintf("Memoria respondió con error: %s", resp.Status))
 		return fmt.Errorf("Memoria respondió con error: %s", resp.Status)
 	}
 
-	Logger.Info("Escribimos en memoria con éxito: %s", err)
+	Logger.Info(fmt.Sprintf("Escribimos en memoria con éxito: %s", err))
 	return nil
 }
 
@@ -561,7 +556,7 @@ func handleInterrupt(w http.ResponseWriter, r *http.Request) {
 
 /*FUNCIONES CICLO DE INSTRUCCIÓN*/
 func fetch(pid int, pc int) (string, error) {
-	Logger.Info("## PID: %d - FETCH - Program Counter: %d", pid, pc)
+	Logger.Info(fmt.Sprintf("## PID: %d - FETCH - Program Counter: %d", pid, pc))
 	url := fmt.Sprintf("http://%s:%d/instruccion?pid=%d&indice=%d", configM.IPMemory, configM.PortMemory, pid, pc)
 	resp, err := http.Get(url) // esto se envia a memoria
 	if err != nil {
@@ -621,7 +616,7 @@ func decode(instruccion string) (*InstruccionDecodificada, error) {
 }
 
 func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
-	Logger.Info("## PID: %d - Ejecutando: %s - %v", pcb.PID, inst.Tipo, inst.Args)
+	Logger.Info(fmt.Sprintf("## PID: %d - Ejecutando: %s - %v", pcb.PID, inst.Tipo, inst.Args))
 	if len(inst.Args) == 0 {
 		log.Printf("## PID: %d - Ejecutando: %s", pcb.PID, inst.Tipo)
 	}
@@ -680,7 +675,7 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 		// Obtener contenido de la página (desde caché o memoria)
 		contenido, err := cache.ObtenerPagina(pcb.PID, pagina, mmu)
 		if err != nil {
-			Logger.Error("Fallo al obtener página en WRITE: %v", err)
+			Logger.Error(fmt.Sprintf("Fallo al obtener página en WRITE: %v", err))
 			return
 		}
 
@@ -711,7 +706,7 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 			}
 		}
 
-		Logger.Info("PID:%d - Acción: Write - Dirección Física: %d - Valor: %d", pcb.PID, dirFisica, dato)
+		Logger.Info(fmt.Sprintf("PID:%d - Acción: Write - Dirección Física: %d - Valor: %d", pcb.PID, dirFisica, dato))
 		slog.Info(fmt.Sprintf("PID %d escribe '%s' en dirección física %d", pcb.PID, dato, dirFisica))
 
 		pcb.PC++
@@ -744,11 +739,11 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 		if cache.MaxEntradas == 0 {
 			valor, err := mmu.LeerDeMemoria(dirFisica)
 			if err != nil {
-				Logger.Error("READ directa falló: %v", err)
+				Logger.Error(fmt.Sprintf("READ directa falló: %v", err))
 				return
 			}
 
-			Logger.Info("PID:%d - Acción: Read - Dirección Física: %d - Valor: %d", pcb.PID, dirFisica, valor)
+			Logger.Info(fmt.Sprintf("PID:%d - Acción: Read - Dirección Física: %d - Valor: %d", pcb.PID, dirFisica, valor))
 			slog.Info(fmt.Sprintf("PID %d lee '%c' desde dirección física %d", pcb.PID, valor, dirFisica))
 
 			pcb.PC++
@@ -762,7 +757,7 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 
 		contenido, err := cache.ObtenerPagina(pcb.PID, pagina, mmu)
 		if err != nil {
-			Logger.Error("Fallo al obtener página en READ: %v", err)
+			Logger.Error(fmt.Sprintf("Fallo al obtener página en READ: %v", err))
 			return
 		}
 
@@ -773,7 +768,7 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 
 		valor := contenido[offset]
 
-		Logger.Info("PID:%d - Acción: Read - Dirección Física: %d - Valor: %v", pcb.PID, dirFisica, valor)
+		Logger.Info(fmt.Sprintf("PID:%d - Acción: Read - Dirección Física: %d - Valor: %v", pcb.PID, dirFisica, valor))
 		slog.Info(fmt.Sprintf("PID %d lee '%c' desde dirección física %d", pcb.PID, valor, dirFisica))
 
 		pcb.PC++
@@ -913,7 +908,7 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 		}
 
 		// No incrementamos el PC porque el proceso termina
-		Logger.Info("PID %d finalizado correctamente", pcb.PID)
+		Logger.Info(fmt.Sprintf("PID %d finalizado correctamente", pcb.PID))
 		slog.Info("PID %d finalizado correctamente", pcb.PID)
 
 		proceso.TERMINADO = true
@@ -978,13 +973,13 @@ func ObtenerTamPaginaDesdeMemoria() (uint32, error) {
 	url := fmt.Sprintf("http://%s:%d/tam_pagina", configM.IPMemory, configM.PortMemory)
 	resp, err := http.Get(url)
 	if err != nil {
-		Logger.Info("error de conexión con memoria: %v", err)
+		Logger.Info(fmt.Sprintf("error de conexión con memoria: %v", err))
 		return 0, fmt.Errorf("error de conexión con memoria: %v", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		Logger.Info("respuesta no válida de memoria: %s", resp.Status)
+		Logger.Info(fmt.Sprintf("respuesta no válida de memoria: %s", resp.Status))
 		return 0, fmt.Errorf("respuesta no válida de memoria: %s", resp.Status)
 	}
 
@@ -994,7 +989,7 @@ func ObtenerTamPaginaDesdeMemoria() (uint32, error) {
 
 	err = json.NewDecoder(resp.Body).Decode(&respuesta)
 	if err != nil {
-		Logger.Info("error parseando JSON: %v", err)
+		Logger.Info(fmt.Sprintf("error parseando JSON: %v", err))
 		return 0, fmt.Errorf("error parseando JSON: %v", err)
 	}
 
