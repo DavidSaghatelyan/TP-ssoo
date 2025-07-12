@@ -777,7 +777,7 @@ func handleIO(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleFinIO(w http.ResponseWriter, r *http.Request) {
-	slog.Info("Recibimos fin de IO")
+	slog.Info("Recibimos fin de un módulo IO")
 
 	decoder := json.NewDecoder(r.Body)
 	var data HandshakeReqFromIo
@@ -793,6 +793,14 @@ func handleFinIO(w http.ResponseWriter, r *http.Request) {
 			finalizarProceso(processes[pid-1])
 		}
 		dispositivosIO[data.Name] = append(dispositivosIO[data.Name][:inst], dispositivosIO[data.Name][inst+1:]...)
+		if len(dispositivosIO[data.Name]) == 0 {
+			for !colaBloqueadosIO[data.Name].IsEmpty() {
+				siguiente := colaBloqueadosIO[data.Name].Dequeue() // el primero
+				finalizarProceso(processes[siguiente.PID-1])
+			}
+			delete(colaBloqueadosIO, data.Name)
+			delete(dispositivosIO, data.Name)
+		}
 	}
 }
 
@@ -993,7 +1001,7 @@ func manejarIO(pid int, nombreIO string, tiempo int, inst int) {
 	url := fmt.Sprintf("http://%s:%d/io", ip, puerto)
 	resp, err := http.Post(url, "application/json; charset=utf-8", bytes.NewBuffer(jsonReq))
 	if err != nil {
-		slog.Error("Error al hacer POST to IO: ", "PID", pid, "error", err)
+		fmt.Errorf("Error al hacer POST to IO: ", "PID", pid, "error", err)
 		return
 	}
 	slog.Info("Despues mandar POST a IO")
