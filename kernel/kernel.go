@@ -181,7 +181,7 @@ func NewPCBQueue() *PCBQueue {
 	return &PCBQueue{items: []*PCB{}}
 }
 
-func crearProcesoYEncolar(pid int, nombre string, tamanio int) {
+func crearProcesoYEncolar(nombre string, tamanio int) {
 	createdPCB := createProcess(nombre, tamanio)
 	slog.Info("Se crea un nuevo proceso", "PID", createdPCB.PID, "estado", "NEW")
 	colaNew.Enqueue(createdPCB)
@@ -189,6 +189,9 @@ func crearProcesoYEncolar(pid int, nombre string, tamanio int) {
 	if consultarMemoria(createdPCB) {
 		colaNew.Dequeue()
 		pasarAready(createdPCB)
+		if colaReady.Peek().PID == createdPCB.PID {
+			ejecutarProceso(createdPCB.PID, createdPCB.ProgramCounter)
+		}
 	}
 }
 
@@ -438,8 +441,7 @@ func handleSyscall(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		crearProcesoYEncolar(syscall.PID, nombreArchivo, tamanio)
-		ejecutarProceso(syscall.PID, processes[syscall.PID-1].ProgramCounter)
+		crearProcesoYEncolar(nombreArchivo, tamanio)
 
 	case "DUMP_MEMORY":
 		pc, err := strconv.Atoi(syscall.Params[0])
