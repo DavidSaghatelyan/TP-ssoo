@@ -119,6 +119,7 @@ func handleRequest(w http.ResponseWriter, r *http.Request) {
 }
 
 func finalizarInstancia(nombre string, puerto int) {
+	slog.Info("Finalizo el módulo IO")
 	kernelURL := fmt.Sprintf("http://%s:%d/FinIO", configIO.Ip_kernel, configIO.Port_kernel)
 	p := new(RequestToKernel)
 	p.Name = nombre
