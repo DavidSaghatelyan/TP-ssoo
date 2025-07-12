@@ -1,0 +1,6 @@
+[0] NOOP
+[1] INIT_PROC proceso_hijo.txt 3
+[2] NOOP
+[3] IO impresora 2
+[4] DUMP_MEMORY
+[5] EXIT
