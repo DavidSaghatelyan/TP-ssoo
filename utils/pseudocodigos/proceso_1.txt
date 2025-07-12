@@ -1,5 +1,6 @@
 NOOP
-INIT_PROC proceso_hijo.txt 3
+INIT_PROC proceso_hijo 3
 NOOP
-IO impresora 2
+IO impresora 15000
+DUMP_MEMORY
 EXIT

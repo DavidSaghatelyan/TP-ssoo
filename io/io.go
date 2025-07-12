@@ -4,38 +4,26 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"os"
-	"strconv"
+	"os/signal"
+	"syscall"
 	"time"
 )
 
-// ------------------
-// CONFIG IO
-type Config_IO struct {
-	Ip_kernel   string `json:"ip_kernel"`
-	Port_kernel int    `json:"port_kernel"`
-	Port_io     int    `json:"port_io"`
-	Ip_io       string `json:"ip_io"`
-	Log_level   string `json:"log_level"`
-}
-
-func LoadConfig(path string) (Config_IO, error) {
-	var config Config_IO
-	file, err := os.Open(path)
-	if err != nil {
-		return config, err
-	}
-	defer file.Close()
-
-	decoder := json.NewDecoder(file)
-	err = decoder.Decode(&config)
-	return config, err
-}
+// --------------------------------------------------------------------------
+// LOGGER
+const (
+	LevelTrace = slog.Level(-8)
+	LevelDebug = slog.Level(-4)
+	LevelWarn  = slog.Level(4)
+	LevelError = slog.Level(8)
+	LevelInfo  = slog.Level(0)
+)
 
 // ------------------
 // LOGGER
@@ -62,22 +50,47 @@ func getLogLevel(config Config_IO) slog.Level {
 	}
 }
 
-// ------------------
+// --------------------------------------------------------------------------
+// CONFIG
+type Config struct {
+	Ip_kernel   string `json:"ip_kernel"`
+	Port_kernel int    `json:"port_kernel"`
+	Port_io     int    `json:"port_io"`
+	Ip_io       string `json:"ip_io"`
+	Log_level   string `json:"log_level"`
+}
+
+func LoadConfig(path string) (Config, error) {
+	var config Config
+	file, err := os.Open(path)
+	if err != nil {
+		return config, err
+	}
+	defer file.Close()
+
+	decoder := json.NewDecoder(file)
+	err = decoder.Decode(&config)
+	return config, err
+}
+
+var configIO Config
+
+// --------------------------------------------------------------------------
 // APIs
 type RequestToKernel struct {
 	Name    string `json:"name"`
 	Ip_io   string `json:"ip_io"`
 	Port_io int    `json:"port_io"`
 }
+
 type RequestFromKernel struct {
-	PID  int `json:"pid"`
 	Time int `json:"time"`
+	PID  int `json:"pid"`
 }
 
-func handleKernelRequest(w http.ResponseWriter, r *http.Request) {
-
+func handleRequest(w http.ResponseWriter, r *http.Request) {
 	// Verificamos que el metodo de request is POST
-	//slog.Info("Entre al post de IO")
+
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		slog.Error("Error al recibir una peticion de Kernel", "error", http.StatusMethodNotAllowed)
@@ -102,24 +115,43 @@ func handleKernelRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	//Inicio de IO: “## PID: <PID> - Inicio de IO - Tiempo: <TIEMPO_IO>”.
-	var timeSec = data.Time * 1000000000
+	slog.Info(fmt.Sprintf("## PID: %d - Inicio de IO - Tiempo: %d", data.PID, data.Time))
+
 	// Iniciamos un usleep
-	slog.Info(fmt.Sprintf("Inicio de IO: ## PID: %d - Inicio de IO - Tiempo: %d", data.PID, data.Time))
-	time.Sleep(time.Duration(timeSec))
+	time.Sleep(time.Duration(data.Time) * time.Millisecond)
 
 	// Enviamos la respuesta
-	slog.Info(fmt.Sprintf("Finalización de IO: ## PID: %d - Fin de IO", data.PID))
+	slog.Info(fmt.Sprintf("## PID: %d - Fin de IO", data.PID))
 
-	responseMessage := fmt.Sprintf("Request was realized successfully")
+	responseMessage := "Request was realized successfully"
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte(responseMessage))
 }
 
-// ------------------
+func finalizarInstancia(nombre string, puerto int) {
+	slog.Info("Finalizo el módulo IO")
+	kernelURL := fmt.Sprintf("http://%s:%d/FinIO", configIO.Ip_kernel, configIO.Port_kernel)
+	p := new(RequestToKernel)
+	p.Name = nombre
+	p.Ip_io = configIO.Ip_io
+	p.Port_io = puerto
+	b, err := json.Marshal(p)
+	if err != nil {
+		slog.Error("Error al serializar a JSON desde el tipo de estructura Go nativo", "error", err)
+		return
+	}
+	body := bytes.NewBuffer(b)
+	resp, err := http.Post(kernelURL, "application/json; charset=utf-8", body)
+	if err != nil {
+		slog.Error("Error al hacer POST request a Kernel", "error", err)
+		return
+	}
+	defer resp.Body.Close()
+}
+
+// --------------------------------------------------------------------------
 // MAIN
 func main() {
-
 	logFile, err := os.OpenFile("io.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
 	if err != nil {
 		panic("Cannot open log file: " + err.Error())
@@ -139,23 +171,26 @@ func main() {
 		slog.Error("Error loading config", "error", err)
 		return
 	}
+	configIO = config
 
 	// Establecemos el nivel de log
 	slog.SetLogLoggerLevel(getLogLevel(config))
 
-	// Recibimos el nombre
-	if len(os.Args[1:]) == 0 {
-		slog.Error("Hay que especificar el nombre", "error", errors.New("el nombre no fue especificado"))
-		return
-	}
-	name := os.Args[1]
-
 	// Hacemos handshake con Kernel
-	kernelURL := fmt.Sprintf("http://%s:%d/handleIoRequest", config.Ip_kernel, config.Port_kernel)
+	kernelURL := fmt.Sprintf("http://%s:%d/handlePeticion", config.Ip_kernel, config.Port_kernel)
 	p := new(RequestToKernel)
-	p.Name = name
+	name := flag.String("name", "", "nombre del dispositivo")
+	puerto := flag.Int("puerto", 0, "Puerto donde escucha esta instancia de IO")
+	flag.Parse()
+
+	if *puerto == 0 || *name == "" {
+		slog.Error("Faltan argumentos obligatorios", "name", *name, "puerto", *puerto)
+		os.Exit(1)
+	}
+
+	p.Name = *name
 	p.Ip_io = config.Ip_io
-	p.Port_io = config.Port_io
+	p.Port_io = *puerto
 	b, err := json.Marshal(p)
 	if err != nil {
 		slog.Error("Error al serializar a JSON desde el tipo de estructura Go nativo", "error", err)
@@ -169,17 +204,34 @@ func main() {
 		return
 	}
 	defer resp.Body.Close()
-
 	slog.Info("Handshake con Kernel fue realizado exitosamente")
 
 	// Establecemos una funcion para manejar peticiones
-	http.HandleFunc("/kernel_io_request", handleKernelRequest)
+	http.HandleFunc("/io", handleRequest)
+
+	// Manejo de señales SIGINT y SIGTERM
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+
+	go func() {
+		sig := <-sigs
+		slog.Info(fmt.Sprintf("## PID: %d - Fin de IO por señal: %s", os.Getpid(), sig))
+		os.Exit(0)
+	}()
 
 	// Iniciamos el servidor
-	slog.Info("Iniciando servidor de IO con el nombre "+name+"...", "puerto", config.Port_io)
-	err = http.ListenAndServe(":"+strconv.Itoa(config.Port_io), nil)
-	if err != nil {
-		slog.Error("Error al iniciar el servidor de IO", "error", err)
-		return
-	}
+	go func() {
+
+		addr := fmt.Sprintf(":%d", *puerto)
+		err = http.ListenAndServe(addr, nil)
+		if err != nil {
+			slog.Error("Error al iniciar el servidor de IO", "error", err)
+			return
+		}
+	}()
+	slog.Info("servidor de IO iniciado con el nombre "+*name+"...", "puerto", *puerto)
+	fmt.Scanln()
+
+	finalizarInstancia(*name, *puerto)
+
 }
