@@ -238,6 +238,7 @@ func (gm *GestorMemoria) asignarPagina(tabla *Tabla, paginaLogica int, marco int
 // Función para cargar un pseudocódigo en memoria
 func (gm *GestorMemoria) CargarPseudocodigo(pid int, archivo_pseudocodigo string, proceso *Proceso) error {
 	// archivo := filepath.Join(gm.Config.ScriptsPath, file)
+	archivo_pseudocodigo = (archivo_pseudocodigo + ".txt")
 	archivo := filepath.Join("../utils/pseudocodigos/", archivo_pseudocodigo)
 	file, err := os.Open(archivo)
 	if err != nil {
@@ -249,6 +250,7 @@ func (gm *GestorMemoria) CargarPseudocodigo(pid int, archivo_pseudocodigo string
 	indice := 0
 	totalBytes := 0
 	for scanner.Scan() {
+		slog.Info("marco", "SiguienteMarcoLibre", gm.SiguienteMarcoLibre)
 		if gm.SiguienteMarcoLibre*gm.Config.PageSize >= gm.Config.MemorySize {
 			return fmt.Errorf("memoria llena, no se puede cargar más instrucciones")
 		}
@@ -259,6 +261,7 @@ func (gm *GestorMemoria) CargarPseudocodigo(pid int, archivo_pseudocodigo string
 		copy(gm.Memoria.Datos[dir:], []byte(instruccion))
 
 		// Asignar esa página en la tabla del proceso
+		slog.Info("proceso tabla", "tabla", proceso.TablaRaiz, "indice", indice)
 		if err := gm.asignarPagina(proceso.TablaRaiz, indice, gm.SiguienteMarcoLibre); err != nil {
 			return err
 		}
