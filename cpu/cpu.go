@@ -489,6 +489,7 @@ func cicloDeInstruccion() {
 
 	for {
 
+		//si es interrumpido, mandamos sysc a YIELD
 		if interrumpir {
 			timestamp := time.Now().UnixMilli() // tiempo en milisegundos
 
@@ -648,7 +649,7 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 			return
 		}
 
-		// Parseo dirección lógica
+		// Paso a numero
 		dirLogica, err := strconv.ParseUint(inst.Args[0], 10, 32)
 		if err != nil {
 			Logger.Error("WRITE: dirección inválida")
@@ -679,20 +680,16 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 			return
 		}
 
-		// Escribir el dato en el offset correspondiente
-		if int(offset) >= len(contenido) {
-			Logger.Error("WRITE: offset fuera de rango")
-			return
-		}
-
 		// Validación de espacio
-		if int(offset)+len(dato) > len(contenido) {
+		if len(contenido[:offset])+len(dato) > len(contenido) {
 			Logger.Error("WRITE: el dato no entra en la página desde el offset indicado")
 			return
 		}
+
 		// Escritura del string en la página
 		for i := 0; i < len(dato); i++ {
 			contenido[int(offset)+i] = dato[i]
+			Logger.Info(fmt.Sprintf("PID:%d - Acción: Write - Dirección Física: %d - Valor: %d", pcb.PID, int(dirFisica)+i, dato[i]))
 		}
 
 		//escribimos en memoria
@@ -704,9 +701,9 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 				entrada.Modificado = true
 				break
 			}
+
 		}
 
-		Logger.Info(fmt.Sprintf("PID:%d - Acción: Write - Dirección Física: %d - Valor: %d", pcb.PID, dirFisica, dato))
 		slog.Info(fmt.Sprintf("PID %d escribe '%s' en dirección física %d", pcb.PID, dato, dirFisica))
 
 		pcb.PC++
@@ -718,60 +715,38 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 			return
 		}
 
-		// Parsear dirección lógica
+		// Se transforma a número
 		dirLogica, err := strconv.ParseUint(inst.Args[0], 10, 32)
+		bytesLeidos, err := strconv.ParseUint(inst.Args[1], 10, 32)
 		if err != nil {
 			Logger.Error("READ: dirección inválida")
 			slog.Error("READ: dirección inválida")
 			return
 		}
 
-		dirLogicaUint := uint32(dirLogica)
-
-		// Traducción a dirección física
-		dirFisica, err := mmu.Traducir(pcb.PID, dirLogicaUint)
-		if err != nil {
-			Logger.Error(fmt.Sprintf("Fallo en traducción de READ: %v", err))
-			return
-		}
-
-		// Si caché desactivada → leer directo desde Memoria
-		if cache.MaxEntradas == 0 {
-			valor, err := mmu.LeerDeMemoria(dirFisica)
-			if err != nil {
-				Logger.Error(fmt.Sprintf("READ directa falló: %v", err))
-				return
-			}
-
-			Logger.Info(fmt.Sprintf("PID:%d - Acción: Read - Dirección Física: %d - Valor: %d", pcb.PID, dirFisica, valor))
-			slog.Info(fmt.Sprintf("PID %d lee '%c' desde dirección física %d", pcb.PID, valor, dirFisica))
-
-			pcb.PC++
-			return
-		}
-
-		// Si caché está activa
-		tamPagina := mmu.TamPagina
-		pagina := dirLogicaUint / uint32(tamPagina)
-		offset := dirLogicaUint % uint32(tamPagina)
+		pagina := uint32(dirLogica) / uint32(mmu.TamPagina)
+		offset := uint32(dirLogica) % uint32(mmu.TamPagina)
 
 		contenido, err := cache.ObtenerPagina(pcb.PID, pagina, mmu)
-		if err != nil {
-			Logger.Error(fmt.Sprintf("Fallo al obtener página en READ: %v", err))
-			return
+
+		if len(contenido[:offset])+int(bytesLeidos) <= len(contenido) {
+			// Traducción a dirección física
+			dirLogicaUint := uint32(dirLogica)
+			dirFisica, err := mmu.Traducir(pcb.PID, dirLogicaUint)
+			if err != nil {
+				Logger.Error(fmt.Sprintf("Fallo en traducción de READ: %v", err))
+				return
+			}
+			for i := 0; uint32(i) < uint32(bytesLeidos); i++ {
+				valor := contenido[offset+uint32(i)]
+				Logger.Info(fmt.Sprintf("PID:%d - Acción: Read - Dirección Física: %d - Valor: %d", pcb.PID, int(dirFisica)+i, valor))
+			}
+		} else {
+			Logger.Error("No se pudo leer la página: %d porque se excede el límite de página.", pagina)
 		}
-
-		if int(offset) >= len(contenido) {
-			Logger.Error("READ: offset fuera de rango")
-			return
-		}
-
-		valor := contenido[offset]
-
-		Logger.Info(fmt.Sprintf("PID:%d - Acción: Read - Dirección Física: %d - Valor: %v", pcb.PID, dirFisica, valor))
-		slog.Info(fmt.Sprintf("PID %d lee '%c' desde dirección física %d", pcb.PID, valor, dirFisica))
 
 		pcb.PC++
+		return
 
 	case "GOTO":
 		if len(inst.Args) < 1 {
