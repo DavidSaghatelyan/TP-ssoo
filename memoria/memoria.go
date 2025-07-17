@@ -50,6 +50,7 @@ func LoadConfig(path string) (Config, error) {
 }
 
 var configMem Config
+var InstruccionesPorProceso map[int][]*string
 
 // --------------------------------------------------------------------------
 // LOGGER
@@ -250,25 +251,29 @@ func (gm *GestorMemoria) CargarPseudocodigo(pid int, archivo_pseudocodigo string
 	indice := 0
 	totalBytes := 0
 	for scanner.Scan() {
-		slog.Info("marco", "SiguienteMarcoLibre", gm.SiguienteMarcoLibre)
-		if gm.SiguienteMarcoLibre*gm.Config.PageSize >= gm.Config.MemorySize {
-			return fmt.Errorf("memoria llena, no se puede cargar más instrucciones")
-		}
-
-		// Guardar instrucción en memoria (como string convertido a []byte)
 		instruccion := scanner.Text()
-		dir := gm.SiguienteMarcoLibre * gm.Config.PageSize
-		copy(gm.Memoria.Datos[dir:], []byte(instruccion))
-
-		// Asignar esa página en la tabla del proceso
-		slog.Info("proceso tabla", "tabla", proceso.TablaRaiz, "indice", indice)
-		if err := gm.asignarPagina(proceso.TablaRaiz, indice, gm.SiguienteMarcoLibre); err != nil {
-			return err
-		}
-
-		gm.SiguienteMarcoLibre++
-		totalBytes += len(instruccion)
+		InstruccionesPorProceso[pid][indice] = instruccion
 		indice++
+		/*
+			slog.Info("marco", "SiguienteMarcoLibre", gm.SiguienteMarcoLibre)
+			if gm.SiguienteMarcoLibre*gm.Config.PageSize >= gm.Config.MemorySize {
+				return fmt.Errorf("memoria llena, no se puede cargar más instrucciones")
+			}
+
+			// Guardar instrucción en memoria (como string convertido a []byte)
+			instruccion := scanner.Text()
+			dir := gm.SiguienteMarcoLibre * gm.Config.PageSize
+			copy(gm.Memoria.Datos[dir:], []byte(instruccion))
+
+			// Asignar esa página en la tabla del proceso
+			slog.Info("proceso tabla", "tabla", proceso.TablaRaiz, "indice", indice)
+			if err := gm.asignarPagina(proceso.TablaRaiz, indice, gm.SiguienteMarcoLibre); err != nil {
+				return err
+			}
+
+			gm.SiguienteMarcoLibre++
+			totalBytes += len(instruccion)
+			indice++*/
 	}
 
 	log.Printf("## PID: %d - Proceso Creado - Tamaño: %d", pid, totalBytes)
@@ -288,6 +293,9 @@ func (gm *GestorMemoria) InicializarProceso(pid int, script string) (*Proceso, e
 	if err != nil {
 		return nil, fmt.Errorf("archivo no encontrado: %w", err)
 	}
+
+	//Acá habría que cargar el proceso en tabla, según el tamanño que llega desde la conexión con kernel.
+	//Luego esa misma dirección es donde se lee y escribe, con la llegada de la petición de cpu
 
 	gm.Procesos[pid] = proceso
 
@@ -824,12 +832,13 @@ func (gm *GestorMemoria) HandlerLeerInstruccion(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	instruccion, err := gm.LeerSiguienteInstruccion(proceso, pc)
+	/*instruccion, err := gm.LeerSiguienteInstruccion(proceso, pc)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
-	}
+	}*/
 
+	instruccion := InstruccionesPorProceso[pid-1][pc]
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{
 		"instruccion": instruccion,
@@ -1088,7 +1097,7 @@ func main() {
 	slog.SetLogLoggerLevel(getLogLevel(configMem))
 
 	memoria := CrearMemoria(configMem)
-
+	instruccionesPorProceso = make(map[int][]string) //Ver porque tira undefined
 	fmt.Printf("Memoria total: %d bytes\n", len(memoria.Datos))
 	fmt.Printf("Espacio de usuario: desde %d hasta %d\n", memoria.InicioUsuario, memoria.FinUsuario)
 
