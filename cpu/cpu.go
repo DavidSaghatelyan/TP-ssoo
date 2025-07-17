@@ -115,19 +115,19 @@ func ParseDireccionLogica(dir uint32, tamPagina uint32) DireccionLogica {
 }
 
 // devuelve direccion fisica
-// funcion padre, hijos (buscar, agregar, consultarPaginaEnMemoria)
+// funcion padre, hijos (buscar, agregar, consultarPaginaEnMemoria), devuelve posicion de donde comienza el marco de la pagina q busco
 func (mmu *MMU) Traducir(pid int, dirLogica uint32) (dirFisica uint32, err error) {
 	parsed := ParseDireccionLogica(dirLogica, mmu.TamPagina)
 
 	// 1. Buscar en TLB
 	if marco, ok := mmu.TLB.Buscar(pid, parsed.Pagina); ok {
-		Logger.Info("PID:", pid, "- TLB Hit - Página:", parsed.Pagina)
-		return marco*mmu.TamPagina + parsed.Offset, nil
+		Logger.Info(fmt.Sprintf("PID:%d - TLB Hit - Página:%d", pid, parsed.Pagina))
+		return marco * mmu.TamPagina, nil
 	}
 
 	// 2. Pedir a Memoria el marco para esa página
 	marco, err := mmu.ConsultarPaginaEnMemoria(pid, parsed.Pagina)
-	Logger.Info("PID:", pid, "- TLB MISS - Página:", parsed.Pagina)
+	Logger.Info(fmt.Sprintf("PID:%d - TLB MISS - Página:%d", pid, parsed.Pagina))
 	if err != nil {
 		return 0, err // puede ser page fault
 	}
@@ -139,7 +139,7 @@ func (mmu *MMU) Traducir(pid int, dirLogica uint32) (dirFisica uint32, err error
 	}
 
 	// 4. Calcular dirección física
-	return marco*mmu.TamPagina + parsed.Offset, nil
+	return marco * mmu.TamPagina, nil
 }
 
 /*FUNCIONES TLB*/
@@ -198,7 +198,7 @@ func (tlb *TLB) Agregar(pid int, pagina uint32, marco uint32) {
 }
 
 /*ConsultarPaginaEnMemoria*/
-// consultamos en la tabla de paginas, en qué marco se enmcuentra la pagina que busco.
+// consultamos en la tabla de paginas, en qué marco se enmcuentra la pagina que busco. Funcion hijo de Traducir
 func (mmu *MMU) ConsultarPaginaEnMemoria(pid int, pagina uint32) (uint32, error) {
 	resp, err := http.Get(fmt.Sprintf("http://%s:%d/obtener_marco?pid=%d&pagina=%d", configM.IPMemory, configM.PortMemory, pid, pagina))
 	if err != nil {
@@ -236,32 +236,6 @@ func (mmu *MMU) ConsultarPaginaEnMemoria(pid int, pagina uint32) (uint32, error)
 	log.Printf("Obtener Marco: “PID: %d - OBTENER MARCO - Página: %d - Marco: %d", pid, pagina, respuesta.Frame)
 
 	return respuesta.Frame, nil
-}
-
-// devuelve el contenido de la posición de memoria que le pasé(dir fisica)
-// lo utiliza Read
-// @@
-func (mmu *MMU) LeerDeMemoria(dirFisica uint32) (byte, error) {
-	url := fmt.Sprintf("http://%s:%d/leer_memoria_usuario?direccion=%d", configM.IPMemory, configM.PortMemory, dirFisica)
-	resp, err := http.Get(url)
-	if err != nil {
-		return 0, fmt.Errorf("error al hacer GET a Memoria: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("Memoria respondió con error: %s", resp.Status)
-	}
-
-	var res struct {
-		Valor byte `json:"valor"`
-	}
-
-	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
-		return 0, fmt.Errorf("fallo al decodificar respuesta de Memoria: %w", err)
-	}
-
-	return res.Valor, nil
 }
 
 /*---------------------------------*/
@@ -399,14 +373,14 @@ func (mmu *MMU) EscribirEnMemoria(dirFisica uint32, contenido []byte) error {
 	url := fmt.Sprintf("http://%s:%d/escribir_memoria_usuario", configM.IPMemory, configM.PortMemory)
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
-		Logger.Info(fmt.Sprintf("fallo al hacer POST a Memoria: %w", err))
+		Logger.Info(fmt.Sprintf("fallo al hacer POST a Memoria: %v", err))
 		return fmt.Errorf("fallo al hacer POST a Memoria: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		Logger.Info(fmt.Sprintf("Memoria respondió con error: %s", resp.Status))
-		return fmt.Errorf("Memoria respondió con error: %s", resp.Status)
+		return fmt.Errorf("memoria respondió con error: %s", resp.Status)
 	}
 
 	Logger.Info(fmt.Sprintf("Escribimos en memoria con éxito: %s", err))
@@ -717,6 +691,11 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 
 		// Se transforma a número
 		dirLogica, err := strconv.ParseUint(inst.Args[0], 10, 32)
+		if err != nil {
+			Logger.Error("READ: dirección lógica inválida")
+			slog.Error("READ: dirección lógica inválida")
+			return
+		}
 		bytesLeidos, err := strconv.ParseUint(inst.Args[1], 10, 32)
 		if err != nil {
 			Logger.Error("READ: dirección inválida")
@@ -728,7 +707,11 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 		offset := uint32(dirLogica) % uint32(mmu.TamPagina)
 
 		contenido, err := cache.ObtenerPagina(pcb.PID, pagina, mmu)
-
+		if err != nil {
+			Logger.Error("READ: error al obtener página de caché")
+			slog.Error("READ: error al obtener página de caché")
+			return
+		}
 		if len(contenido[:offset])+int(bytesLeidos) <= len(contenido) {
 			// Traducción a dirección física
 			dirLogicaUint := uint32(dirLogica)
@@ -742,7 +725,7 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 				Logger.Info(fmt.Sprintf("PID:%d - Acción: Read - Dirección Física: %d - Valor: %d", pcb.PID, int(dirFisica)+i, valor))
 			}
 		} else {
-			Logger.Error("No se pudo leer la página: %d porque se excede el límite de página.", pagina)
+			Logger.Info(fmt.Sprintf("No se pudo leer la página: %d porque se excede el límite de página.", pagina))
 		}
 
 		pcb.PC++
@@ -884,14 +867,13 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 
 		// No incrementamos el PC porque el proceso termina
 		Logger.Info(fmt.Sprintf("PID %d finalizado correctamente", pcb.PID))
-		slog.Info("PID %d finalizado correctamente", pcb.PID)
+		slog.Info(fmt.Sprintf("PID %d finalizado correctamente", pcb.PID))
 
 		proceso.TERMINADO = true
 		return // salís del ciclo de ejecución (si estás en un loop)
 
 	default:
-		Logger.Error("Instrucción desconocida", "error", errors.New("Instrucción desconocida"))
-		slog.Error("Instrucción desconocida", "error", errors.New("Instrucción desconocida"))
+		Logger.Error("Instrucción desconocida")
 	}
 
 }
@@ -995,13 +977,11 @@ func main() {
 	//cargamos config
 	conf, err := cargarConfig(*configF)
 	if err != nil {
+		slog.Error("El archivo de configuración no fue cargado correctamente.")
 		slog.Error("Error loading config", "error", err)
 		return
 	}
 	configM = conf
-	if err != nil {
-		slog.Error("El archivo de configuración no fue cargado correctamente.")
-	}
 
 	//acá pedimos el tamaño de pagina a memoria y lo cargamos
 	tamPagina, err := ObtenerTamPaginaDesdeMemoria()
