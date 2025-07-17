@@ -51,6 +51,7 @@ func LoadConfig(path string) (Config, error) {
 
 var configMem Config
 var InstruccionesPorProceso map[int][]*string
+var dispositivosIO map[string][]*string
 
 // --------------------------------------------------------------------------
 // LOGGER
@@ -252,7 +253,13 @@ func (gm *GestorMemoria) CargarPseudocodigo(pid int, archivo_pseudocodigo string
 	totalBytes := 0
 	for scanner.Scan() {
 		instruccion := scanner.Text()
-		InstruccionesPorProceso[pid][indice] = instruccion
+		InstruccionesPorProceso[pid][indice] = append(dispositivosIO[data.Name], &DispositivoIO{
+			Name:  data.Name,
+			Ip:    data.Ip_io,
+			Port:  data.Port_io,
+			State: "DISPONIBLE",
+			Pid:   0,
+		})
 		indice++
 		/*
 			slog.Info("marco", "SiguienteMarcoLibre", gm.SiguienteMarcoLibre)
@@ -841,7 +848,7 @@ func (gm *GestorMemoria) HandlerLeerInstruccion(w http.ResponseWriter, r *http.R
 	instruccion := InstruccionesPorProceso[pid-1][pc]
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{
-		"instruccion": instruccion,
+		"instruccion": *instruccion,
 	})
 }
 
@@ -1097,7 +1104,8 @@ func main() {
 	slog.SetLogLoggerLevel(getLogLevel(configMem))
 
 	memoria := CrearMemoria(configMem)
-	instruccionesPorProceso = make(map[int][]string) //Ver porque tira undefined
+	InstruccionesPorProceso = map[int][]*string{} //Ver porque tira undefined
+	dispositivosIO = map[string][]*string{}
 	fmt.Printf("Memoria total: %d bytes\n", len(memoria.Datos))
 	fmt.Printf("Espacio de usuario: desde %d hasta %d\n", memoria.InicioUsuario, memoria.FinUsuario)
 
