@@ -416,6 +416,11 @@ func handleSyscall(w http.ResponseWriter, r *http.Request) {
 		if buscarCPUConPID(syscall.PID) != -1 {
 			liberarCPU(buscarCPUConPID(syscall.PID))
 		}
+		if !colaReady.IsEmpty() {
+			siguiente := colaReady.Dequeue()
+			ejecutarProceso(siguiente.PID, siguiente.ProgramCounter)
+		}
+
 		inst := InstanciasDisponibles(nombreDispositivo)
 		if inst != -1 {
 			manejarIO(syscall.PID, nombreDispositivo, t, inst)
@@ -425,10 +430,6 @@ func handleSyscall(w http.ResponseWriter, r *http.Request) {
 		/*cpu := buscarCPUConPID(syscall.PID)
 		//url := fmt.Sprintf("http://%s:%d/finalizadoOk", CPUsDisponibles[cpu].IP, CPUsDisponibles[cpu].Puerto)
 		http.Post(url, "application/json", nil)*/
-		if !colaReady.IsEmpty() {
-			siguiente := colaReady.Dequeue()
-			ejecutarProceso(siguiente.PID, siguiente.ProgramCounter)
-		}
 
 	case "INIT_PROC":
 		slog.Info("Syscall INIT_PROC recibida")
@@ -744,10 +745,7 @@ func finalizarProceso(pcb *PCB) {
 
 	// Ahora sí: pasar otro proceso de NEW a READY
 	intentarInicializarSiguiente()
-	slog.Info("Di de baja el proceso y estoy antes del if")
-	slog.Info("Largo colaReady ", "largo", colaReady.Length())
 	if !colaReady.IsEmpty() {
-		slog.Info("Di de baja el proceso y entre al if")
 		siguiente := colaReady.Dequeue()
 		ejecutarProceso(siguiente.PID, siguiente.ProgramCounter)
 	}
@@ -1001,6 +999,7 @@ func pasarAready(proceso *PCB) {
 		slog.Info("Luego de ordenar largo cola", "largo", colaReady.Length())
 	}
 	if configKer.Scheduler_algorithm == "SRT" {
+		slog.Info("Verifico desalojo")
 		verificarDesalojo(proceso)
 	}
 }
