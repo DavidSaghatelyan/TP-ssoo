@@ -51,6 +51,7 @@ func LoadConfig(path string) (Config, error) {
 
 var configMem Config
 var InstruccionesPorProceso map[int][]*string
+var dispositivosIO map[string][]*string
 
 // --------------------------------------------------------------------------
 // LOGGER
@@ -260,6 +261,15 @@ func (gm *GestorMemoria) CargarPseudocodigo(pid int, archivo_pseudocodigo string
 		InstruccionesPorProceso[pid][indice] = &instruccionCopia
 		indice++
 		/*
+			CODIGO LUCIO
+			InstruccionesPorProceso[pid][indice] = append(dispositivosIO[data.Name], &DispositivoIO{
+			Name:  data.Name,
+			Ip:    data.Ip_io,
+			Port:  data.Port_io,
+			State: "DISPONIBLE",
+			Pid:   0,
+		})
+
 			slog.Info("marco", "SiguienteMarcoLibre", gm.SiguienteMarcoLibre)
 			if gm.SiguienteMarcoLibre*gm.Config.PageSize >= gm.Config.MemorySize {
 				return fmt.Errorf("memoria llena, no se puede cargar más instrucciones")
@@ -1116,7 +1126,12 @@ func main() {
 	slog.SetLogLoggerLevel(getLogLevel(configMem))
 
 	memoria := CrearMemoria(configMem)
+<<<<<<< HEAD
 	InstruccionesPorProceso = make(map[int][]*string)
+=======
+	InstruccionesPorProceso = map[int][]*string{} //Ver porque tira undefined
+	dispositivosIO = map[string][]*string{}
+>>>>>>> 85b545f3188a23776ef2c1613b763ddb5e2c7d54
 	fmt.Printf("Memoria total: %d bytes\n", len(memoria.Datos))
 	fmt.Printf("Espacio de usuario: desde %d hasta %d\n", memoria.InicioUsuario, memoria.FinUsuario)
 
