@@ -692,11 +692,10 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 			entrada := &cache.Entradas[i]
 			if entrada.PID == pcb.PID && entrada.Pagina == pagina {
 				entrada.Modificado = true
-				break
+
 			}
 
 		}
-
 		slog.Info(fmt.Sprintf("PID %d escribe '%s' en dirección física %d", pcb.PID, dato, dirFisica))
 
 		pcb.PC++
