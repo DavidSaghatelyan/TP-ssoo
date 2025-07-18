@@ -1,7 +1,7 @@
 {
-  "ip_kernel": "192.168.1.53",
+  "ip_kernel": "127.0.0.1",
   "port_kernel": 8002,
   "ip_io": "127.0.0.1",
   "port_io": 8004,
-  "log_level": "INFO"
+  "log_level": "ERROR"
 }
