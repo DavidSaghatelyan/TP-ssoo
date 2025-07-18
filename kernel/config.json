@@ -1,9 +1,9 @@
 {
-    "ip_memory": "localhost",
+    "ip_memory": "127.0.0.1",
     "port_memory": 8001,
-    "ip_kernel": "localhost",
+    "ip_kernel": "127.0.0.1",
     "port_kernel": 8002,
-    "ip_cpu": "localhost",
+    "ip_cpu": "127.0.0.1",
     "scheduler_algorithm": "FIFO",
     "ready_ingress_algorithm": "FIFO",
     "alpha": 1,
