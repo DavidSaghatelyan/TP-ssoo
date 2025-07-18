@@ -707,8 +707,9 @@ func finalizarProceso(pcb *PCB) {
 	slog.Info(fmt.Sprintf("## %d - Finaliza el proceso", pcb.PID))
 	// Mandamos a memoria que libere recursos
 	data := map[string]int{"pid": pcb.PID}
-	if buscarCPUConPID(pcb.PID) != -1 {
-		liberarCPU(buscarCPUConPID(pcb.PID))
+	cpu := buscarCPUConPID(pcb.PID)
+	if cpu != -1 {
+		liberarCPU(cpu)
 	}
 	jsonData, _ := json.Marshal(data)
 	url := fmt.Sprintf("http://%s:%d/finalizar?pid=%d", configKer.Ip_memory, configKer.Port_memory, pcb.PID)
@@ -730,6 +731,9 @@ func finalizarProceso(pcb *PCB) {
 	} else {
 		slog.Warn("Memoria no respondió correctamente", "code", resp.StatusCode)
 	}
+
+	//url = fmt.Sprintf("http://%s:%d/finalizadoOk", CPUsDisponibles[cpu].IP, CPUsDisponibles[cpu].Puerto)
+	//resp, err = http.Post(url, "application/json", nil)
 
 	// Ahora sí: pasar otro proceso de NEW a READY
 	intentarInicializarSiguiente()
