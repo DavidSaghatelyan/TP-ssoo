@@ -1125,12 +1125,10 @@ func main() {
 	slog.SetLogLoggerLevel(getLogLevel(configMem))
 
 	memoria := CrearMemoria(configMem)
-<<<<<<< HEAD
 	InstruccionesPorProceso = make(map[int][]*string)
-=======
-	InstruccionesPorProceso = map[int][]*string{} //Ver porque tira undefined
-	dispositivosIO = map[string][]*string{}
->>>>>>> 85b545f3188a23776ef2c1613b763ddb5e2c7d54
+
+	/*InstruccionesPorProceso = map[int][]*string{} //Ver porque tira undefined
+	dispositivosIO = map[string][]*string{}*/
 	fmt.Printf("Memoria total: %d bytes\n", len(memoria.Datos))
 	fmt.Printf("Espacio de usuario: desde %d hasta %d\n", memoria.InicioUsuario, memoria.FinUsuario)
 
