@@ -634,7 +634,7 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 		dato := inst.Args[1]
 		dirLogicaUint := uint32(dirLogica)
 
-		// Traducción a dirección física
+		// Traducción a dirección física, obtenemos marco (desde TLB o memoria)
 		dirFisica, err := mmu.Traducir(pcb.PID, dirLogicaUint)
 		if err != nil {
 			Logger.Error(fmt.Sprintf("Fallo en traducción de WRITE: %v", err))
@@ -662,12 +662,31 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 
 		// Escritura del string en la página
 		for i := 0; i < len(dato); i++ {
-			contenido[int(offset)+i] = dato[i]
-			Logger.Info(fmt.Sprintf("PID:%d - Acción: Write - Dirección Física: %d - Valor: %d", pcb.PID, int(dirFisica)+i, dato[i]))
-		}
 
+			contenido[(int(offset)+i)%len(contenido)] = dato[i]
+			Logger.Info(fmt.Sprintf("PID:%d - Acción: Write - Dirección Física: %d - Valor: %d", pcb.PID, int(dirFisica)+(i%len(contenido)), dato[i]))
+			if i == len(dato)-1 {
+				mmu.EscribirEnMemoria(dirFisica, contenido)
+
+			} else if (int(offset)+i)%len(contenido) == len(contenido)-1 {
+				mmu.EscribirEnMemoria(dirFisica, contenido)
+				pagina = pagina + 1
+				contenido, err = cache.ObtenerPagina(pcb.PID, pagina, mmu)
+				offset = 0
+				if err != nil {
+					Logger.Error(fmt.Sprintf("Fallo al obtener página en WRITE: %v", err))
+					return
+				}
+				dirFisica, err = mmu.Traducir(pcb.PID, pagina*mmu.TamPagina)
+				if err != nil {
+					Logger.Error(fmt.Sprintf("Fallo en traducción de WRITE: %v", err))
+					slog.Error(fmt.Sprintf("Fallo en traducción de WRITE: %v", err))
+					return
+				}
+			}
+		}
 		//escribimos en memoria
-		mmu.EscribirEnMemoria(dirFisica, contenido)
+
 		// Marcar entrada como modificada
 		for i := range cache.Entradas {
 			entrada := &cache.Entradas[i]
@@ -702,7 +721,12 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 			slog.Error("READ: dirección inválida")
 			return
 		}
-
+		dirFisica, err := mmu.Traducir(pcb.PID, uint32(dirLogica))
+		if err != nil {
+			Logger.Error(fmt.Sprintf("Fallo en traducción de WRITE: %v", err))
+			slog.Error(fmt.Sprintf("Fallo en traducción de WRITE: %v", err))
+			return
+		}
 		pagina := uint32(dirLogica) / uint32(mmu.TamPagina)
 		offset := uint32(dirLogica) % uint32(mmu.TamPagina)
 
@@ -712,24 +736,28 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 			slog.Error("READ: error al obtener página de caché")
 			return
 		}
-		if len(contenido[:offset])+int(bytesLeidos) <= len(contenido) {
-			// Traducción a dirección física
-			dirLogicaUint := uint32(dirLogica)
-			dirFisica, err := mmu.Traducir(pcb.PID, dirLogicaUint)
-			if err != nil {
-				Logger.Error(fmt.Sprintf("Fallo en traducción de READ: %v", err))
-				return
+
+		for i := 0; i < int(bytesLeidos); i++ {
+			Logger.Info(fmt.Sprintf("PID:%d - Acción: Read - Dirección Física: %d - Valor: %d", pcb.PID, int(dirFisica)+(i%len(contenido)), contenido[(int(offset)+i)%len(contenido)]))
+
+			if (int(offset)+i)%len(contenido) == len(contenido)-1 {
+				pagina = pagina + 1
+				contenido, err = cache.ObtenerPagina(pcb.PID, pagina, mmu)
+				offset = 0
+				if err != nil {
+					Logger.Error(fmt.Sprintf("Fallo al obtener página en READ: %v", err))
+					return
+				}
+				dirFisica, err = mmu.Traducir(pcb.PID, pagina*mmu.TamPagina)
+				if err != nil {
+					Logger.Error(fmt.Sprintf("Fallo en traducción de READ: %v", err))
+					slog.Error(fmt.Sprintf("Fallo en traducción de READ: %v", err))
+					return
+				}
 			}
-			for i := 0; uint32(i) < uint32(bytesLeidos); i++ {
-				valor := contenido[offset+uint32(i)]
-				Logger.Info(fmt.Sprintf("PID:%d - Acción: Read - Dirección Física: %d - Valor: %d", pcb.PID, int(dirFisica)+i, valor))
-			}
-		} else {
-			Logger.Info(fmt.Sprintf("No se pudo leer la página: %d porque se excede el límite de página.", pagina))
 		}
 
 		pcb.PC++
-		return
 
 	case "GOTO":
 		if len(inst.Args) < 1 {
@@ -874,6 +902,7 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 
 	default:
 		Logger.Error("Instrucción desconocida")
+		return
 	}
 
 }
