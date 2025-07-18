@@ -189,8 +189,11 @@ func crearProcesoYEncolar(nombre string, tamanio int) {
 	if consultarMemoria(createdPCB) {
 		colaNew.Dequeue()
 		pasarAready(createdPCB)
-		if colaReady.Peek().PID == createdPCB.PID {
-			ejecutarProceso(createdPCB.PID, createdPCB.ProgramCounter)
+		if hayCpuLibre() {
+			if colaReady.Peek().PID == createdPCB.PID {
+				colaReady.Dequeue()
+				ejecutarProceso(createdPCB.PID, createdPCB.ProgramCounter)
+			}
 		}
 	}
 }
@@ -413,16 +416,20 @@ func handleSyscall(w http.ResponseWriter, r *http.Request) {
 		if buscarCPUConPID(syscall.PID) != -1 {
 			liberarCPU(buscarCPUConPID(syscall.PID))
 		}
-		if !colaReady.IsEmpty() {
-			siguiente := colaReady.Dequeue()
-			ejecutarProceso(siguiente.PID, siguiente.ProgramCounter)
-		}
 		inst := InstanciasDisponibles(nombreDispositivo)
 		if inst != -1 {
 			manejarIO(syscall.PID, nombreDispositivo, t, inst)
 		} else {
 			colaBloqueadosIO[nombreDispositivo].Enqueue(&IoReqFromCpu{PID: syscall.PID, time: t})
 		}
+		/*cpu := buscarCPUConPID(syscall.PID)
+		//url := fmt.Sprintf("http://%s:%d/finalizadoOk", CPUsDisponibles[cpu].IP, CPUsDisponibles[cpu].Puerto)
+		http.Post(url, "application/json", nil)*/
+		if !colaReady.IsEmpty() {
+			siguiente := colaReady.Dequeue()
+			ejecutarProceso(siguiente.PID, siguiente.ProgramCounter)
+		}
+
 	case "INIT_PROC":
 		slog.Info("Syscall INIT_PROC recibida")
 		if len(syscall.Params) < 3 {
@@ -611,7 +618,7 @@ func hayCpuLibre() bool {
 		}
 	}
 
-	slog.Warn("No hay CPUs disponibles en este momento")
+	slog.Warn("No hay CPUs disponibles en este momento.")
 	return false
 }
 
@@ -644,7 +651,7 @@ func realizarDump(pid int, rafaga int) {
 
 	if processes[pid-1].CurrentState == "BLOCKED" {
 		pasarAready(processes[pid-1])
-	} else {
+	} else { //if processes[pid-1].CurrentState == "SUSPENDED_BLOCKED"
 		processes[pid-1].CambiarEstado("SUSPENDED_READY")
 		colaSuspReady.Enqueue(processes[pid-1])
 		intentarInicializarSiguiente()
@@ -737,8 +744,10 @@ func finalizarProceso(pcb *PCB) {
 
 	// Ahora sí: pasar otro proceso de NEW a READY
 	intentarInicializarSiguiente()
-
+	slog.Info("Di de baja el proceso y estoy antes del if")
+	slog.Info("Largo colaReady ", "largo", colaReady.Length())
 	if !colaReady.IsEmpty() {
+		slog.Info("Di de baja el proceso y entre al if")
 		siguiente := colaReady.Dequeue()
 		ejecutarProceso(siguiente.PID, siguiente.ProgramCounter)
 	}
@@ -812,6 +821,7 @@ func handleFinIO(w http.ResponseWriter, r *http.Request) {
 
 // Ordenar READY por ráfaga para SJF
 func ordenarReadyPorRafaga() {
+	slog.Info("Ordeno por rafaga")
 	sort.Slice(colaReady.items, func(i, j int) bool {
 		return colaReady.items[i].BurstEstimate < colaReady.items[j].BurstEstimate
 	})
@@ -947,7 +957,7 @@ func manejarRespuestaDeIo(pid int, nombreIO string, inst int, resp *http.Respons
 	//pasarAready(processes[pid-1])
 	if processes[pid-1].CurrentState == "BLOCKED" {
 		pasarAready(processes[pid-1])
-	} else {
+	} else { //if processes[pid-1].CurrentState == "SUSPENDED_BLOCKED" ?
 		processes[pid-1].CambiarEstado("SUSPENDED_READY")
 		colaSuspReady.Enqueue(processes[pid-1])
 		intentarInicializarSiguiente()
@@ -984,9 +994,11 @@ func InstanciasDisponibles(nombre string) int {
 func pasarAready(proceso *PCB) {
 	proceso.CambiarEstado("READY")
 	colaReady.Enqueue(proceso)
+	slog.Info("Antes de ordenar largo cola", "largo", colaReady.Length())
 	if configKer.Scheduler_algorithm != "FIFO" {
 		slog.Info("Proceso en READY", "PID", proceso.PID, "BurstEstimate", proceso.BurstEstimate)
 		ordenarReadyPorRafaga()
+		slog.Info("Luego de ordenar largo cola", "largo", colaReady.Length())
 	}
 	if configKer.Scheduler_algorithm == "SRT" {
 		verificarDesalojo(proceso)

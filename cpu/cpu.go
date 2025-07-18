@@ -21,9 +21,9 @@ import (
 // LOGGER
 var Logger *slog.Logger
 var interrumpir bool
-var mutexTerminado sync.Mutex
-var cond = sync.NewCond(&mutexTerminado)
-var instanciaDisponible bool = false
+var mu sync.Mutex
+var cond = sync.NewCond(&mu)
+var procesoListo bool
 
 func InitLogger(nombreArchivo string) {
 	archivo, err := os.OpenFile(nombreArchivo, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
@@ -83,10 +83,14 @@ type CachePaginas struct {
 	Delay        time.Duration
 }
 
+// var proceso []*Proceso
+var procesos = make(map[int]*Proceso)
+
+/*
 var proceso = Proceso{
 	PID: 0,
 	PC:  0,
-}
+}*/
 
 var mmu *MMU
 var configM Config
@@ -444,19 +448,23 @@ func handleDispatch(w http.ResponseWriter, r *http.Request) {
 	/*for !instanciaDisponible {
 		cond.Wait()
 	}*/
+
 	//con .Decode le asigno a proceso los valores actuales a ejectuar, PID e Instruccion.
-	if err := json.NewDecoder(r.Body).Decode(&proceso); err != nil {
+	time.Sleep(100 * time.Millisecond)
+	var aux Proceso
+	if err := json.NewDecoder(r.Body).Decode(&aux); err != nil {
 		slog.Error("Error al recibir proceso", "error", err)
 		Logger.Error("Error al recibir proceso", "error", err)
 		http.Error(w, "Error en formato de proceso", http.StatusBadRequest)
 		return
 	}
-	slog.Info("Proceso recibido", "PID", proceso.PID, "PC", proceso.PC)
-	Logger.Info("Proceso recibido", "PID", proceso.PID, "PC", proceso.PC)
+	procesos[aux.PID] = &aux
+	slog.Info("Proceso recibido", "PID", procesos[aux.PID].PID, "PC", procesos[aux.PID].PC)
+	Logger.Info("Proceso recibido", "PID", procesos[aux.PID].PID, "PC", procesos[aux.PID].PC)
 
 	interrumpir = false
-	proceso.TERMINADO = false
-	go cicloDeInstruccion()
+	procesos[aux.PID].TERMINADO = false
+	go cicloDeInstruccion(aux.PID)
 
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte("Proceso recibido OK"))
@@ -464,9 +472,9 @@ func handleDispatch(w http.ResponseWriter, r *http.Request) {
 }
 
 // preguntar para que sirve YIELD
-func cicloDeInstruccion() {
-	slog.Info("Entrando al ciclo de instrucción", "PID", proceso.PID, "PC", proceso.PC)
-	Logger.Info("Entrando al ciclo de instrucción", "PID", proceso.PID, "PC", proceso.PC)
+func cicloDeInstruccion(pid int) {
+	slog.Info("Entrando al ciclo de instrucción", "PID", procesos[pid].PID, "PC", procesos[pid].PC)
+	Logger.Info("Entrando al ciclo de instrucción", "PID", procesos[pid].PID, "PC", procesos[pid].PC)
 
 	for {
 
@@ -474,13 +482,13 @@ func cicloDeInstruccion() {
 		if interrumpir {
 			timestamp := time.Now().UnixMilli() // tiempo en milisegundos
 
-			Logger.Info("Proceso interrumpido", "PID", proceso.PID, "PC", proceso.PC, "timestamp", timestamp)
-			slog.Info("Proceso interrumpido", "PID", proceso.PID, "PC", proceso.PC, "timestamp", timestamp)
+			Logger.Info("Proceso interrumpido", "PID", pid, "PC", procesos[pid].PC, "timestamp", timestamp)
+			slog.Info("Proceso interrumpido", "PID", pid, "PC", procesos[pid].PC, "timestamp", timestamp)
 
 			payload := map[string]interface{}{
-				"pid": proceso.PID,
+				"pid": pid,
 				"params": []string{
-					fmt.Sprintf("%d", proceso.PC),
+					fmt.Sprintf("%d", procesos[pid].PC),
 					fmt.Sprintf("%d", timestamp),
 				},
 			}
@@ -495,14 +503,14 @@ func cicloDeInstruccion() {
 			return
 		}
 		// Logger.Info("Solicitud de instrucción", "PID", proceso.PID, "PC", proceso.PC)
-		instruccion, err := fetch(proceso.PID, proceso.PC)
+		instruccion, err := fetch(pid, procesos[pid].PC)
 		if err != nil {
 			Logger.Error("Fetch falló", "error", err)
 			slog.Error("Fetch falló", "error", err)
 			return
 		}
-		Logger.Info("Instrucción obtenida", "PC", proceso.PC, "instruccion", instruccion)
-		slog.Info("Instrucción obtenida", "PC", proceso.PC, "instruccion", instruccion)
+		Logger.Info("Instrucción obtenida", "PC", procesos[pid].PC, "instruccion", instruccion)
+		slog.Info("Instrucción obtenida", "PC", procesos[pid].PC, "instruccion", instruccion)
 
 		instDecod, err := decode(instruccion)
 		if err != nil {
@@ -511,13 +519,13 @@ func cicloDeInstruccion() {
 			return
 		}
 
-		proceso.TERMINADO = false
+		procesos[pid].TERMINADO = false
 
-		execute(instDecod, &proceso, mmu)
+		execute(instDecod, procesos[pid], mmu)
 
-		if proceso.TERMINADO {
-			Logger.Info("Proceso terminado localmente", "PID", proceso.PID)
-			slog.Info("Proceso terminado localmente", "PID", proceso.PID)
+		if procesos[pid].TERMINADO {
+			Logger.Info("Proceso terminado localmente", "PID", procesos[pid].PID)
+			slog.Info("Proceso terminado localmente", "PID", procesos[pid].PID)
 			return
 		}
 	}
@@ -534,20 +542,22 @@ func handleInterrupt(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("CPU: Interrupción marcada para próxima instrucción"))
 }
 
-func handleFin(w http.ResponseWriter, r *http.Request) {
+/*func handleFin(w http.ResponseWriter, r *http.Request) {
 	Logger.Info("Me llega que espere al fin de proceso correcto en ")
 	for !proceso.TERMINADO {
 		time.Sleep(100 * time.Millisecond)
 	}
-}
+}*/
 
 /*FIN ENDPOINTS*/
 
 func darInstancia() {
-	cond.L.Lock()
-	instanciaDisponible = true
-	cond.Signal() // 🔔 despierta a uno que esté esperando
-	cond.L.Unlock()
+	Logger.Info("Entre a dar instancia")
+	/*mu.Lock()
+	Logger.Info("Pase el Lock de dar instancia")*/
+	procesoListo = false
+	cond.Signal()
+	//mu.Unlock()
 }
 
 /*FUNCIONES CICLO DE INSTRUCCIÓN*/
@@ -824,15 +834,15 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 				fmt.Sprintf("%d", timestamp),
 			},
 		}
-		proceso.TERMINADO = true
-		err = hacerSyscall("IO", payload) //al ser una sysc, le mando un payload a kernel para que el se encargue de este I/O
-		if err != nil {
-			Logger.Error("Fallo en syscall IO: ", "error", err)
-			slog.Error("Fallo en syscall IO: ", "error", err)
-			return
-		}
 
-		darInstancia()
+		go func() {
+			err := hacerSyscall("IO", payload)
+			if err != nil {
+				Logger.Error("Fallo en syscall IO: ", "error", err)
+				slog.Error("Fallo en syscall IO: ", "error", err)
+			}
+		}()
+		procesos[pcb.PID].TERMINADO = true
 		// ❗ No se avanza el PC: el proceso se bloquea
 
 		return
@@ -887,13 +897,14 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 				fmt.Sprintf("%d", timestamp),
 			},
 		}
-
-		err := hacerSyscall("DUMP_MEMORY", payload)
-		if err != nil {
-			slog.Error(fmt.Sprintf("Error al enviar DUMP_MEMORY al Kernel: %v", err))
-			Logger.Error(fmt.Sprintf("Error al enviar DUMP_MEMORY al Kernel: %v", err))
-			return
-		}
+		go func() {
+			err := hacerSyscall("DUMP_MEMORY", payload)
+			if err != nil {
+				slog.Error(fmt.Sprintf("Error al enviar DUMP_MEMORY al Kernel: %v", err))
+				Logger.Error(fmt.Sprintf("Error al enviar DUMP_MEMORY al Kernel: %v", err))
+				return
+			}
+		}()
 
 		pcb.PC++
 
@@ -905,18 +916,19 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 			"pid":    pcb.PID,
 			"params": []string{},
 		}
-		proceso.TERMINADO = true
+		procesos[pcb.PID].TERMINADO = true
 		// No incrementamos el PC porque el proceso termina
 		Logger.Info(fmt.Sprintf("PID %d finalizado correctamente", pcb.PID))
 		slog.Info(fmt.Sprintf("PID %d finalizado correctamente", pcb.PID))
-		err := hacerSyscall("EXIT", payload)
-		if err != nil {
-			Logger.Error(fmt.Sprintf("Error al enviar EXIT al Kernel: %v", err))
-			slog.Error(fmt.Sprintf("Error al enviar EXIT al Kernel: %v", err))
+		go func() {
+			err := hacerSyscall("EXIT", payload)
+			if err != nil {
+				Logger.Error(fmt.Sprintf("Error al enviar EXIT al Kernel: %v", err))
+				slog.Error(fmt.Sprintf("Error al enviar EXIT al Kernel: %v", err))
 
-			return
-		}
-		darInstancia()
+				return
+			}
+		}()
 
 		return // salís del ciclo de ejecución (si estás en un loop)
 
@@ -1010,8 +1022,8 @@ func main() {
 	InitLogger("cpu.log")
 
 	//ENDPOINTS
-	http.HandleFunc("/dispatch", handleDispatch)   //localhost:123.99.900:8080/dispatch
-	http.HandleFunc("/finalizadoOk", handleFin)    //localhost:123.99.900:8080/dispatch
+	http.HandleFunc("/dispatch", handleDispatch) //localhost:123.99.900:8080/dispatch
+	//http.HandleFunc("/finalizadoOk", handleFin)    //localhost:123.99.900:8080/dispatch
 	http.HandleFunc("/interrupt", handleInterrupt) //localhost:123.99.900:8080/interrupt
 	id := flag.Int("id", 0, "ID de la CPU")
 	puerto := flag.Int("puerto", 0, "Puerto donde escucha esta CPU")
