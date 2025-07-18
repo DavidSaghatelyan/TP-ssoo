@@ -480,12 +480,12 @@ func handleSyscall(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		processes[syscall.PID-1].ProgramCounter = pc //Actualizo ProgramCounter
-		rafaga, err := strconv.Atoi(syscall.Params[1])
+		/*rafaga, err := strconv.Atoi(syscall.Params[1])
 		if err != nil {
 			slog.Error("Ráfaga inválida", "valor", syscall.Params[1])
 			return
 		}
-		calcularEstimacionRafaga(processes[syscall.PID-1], rafaga)
+		calcularEstimacionRafaga(processes[syscall.PID-1], rafaga)*/
 		pasarAready(processes[syscall.PID-1])
 		if hayCpuLibre() {
 			colaReady.Dequeue()
@@ -844,32 +844,41 @@ func verificarDesalojo(pcb *PCB) {
 	var mayorBurst float64 = -1
 
 	for cpuID, procIdx := range ProcesoXCpu {
-		if procIdx >= 0 && procIdx < len(processes) {
-			tiempoPasado := float64(time.Now().UnixMilli() - processes[procIdx].InitialBurst)
-			burst := processes[procIdx].BurstEstimate - tiempoPasado
+		if procIdx > 0 && procIdx <= len(processes) {
+			tiempoPasado := float64(time.Now().UnixMilli() - processes[procIdx-1].InitialBurst)
+			burst := processes[procIdx-1].BurstEstimate - tiempoPasado
 			if burst > mayorBurst {
 				mayorBurst = burst
 				mejorCPU = cpuID
 				mejorPID = procIdx
 			}
-			slog.Debug("Comparando ráfagas para posible desalojo",
-				"PID actual", processes[procIdx].PID,
+			slog.Info("Comparando ráfagas para posible desalojo",
+				"PID actual", processes[procIdx-1].PID,
 				"Estimación restante", burst,
 				"PID nuevo", pcb.PID,
 				"Estimación nueva", pcb.BurstEstimate)
+		} else if procIdx == 0 {
+			slog.Info("No hay procesos en CPUs para desalojar")
 		} else {
 			slog.Error("procIdx inválido en verificarDesalojo", "procIdx", procIdx)
 		}
 	}
+	if mejorCPU != -1 {
+		slog.Info("Comparo para desalojo",
+			"Mayor Burst en CPU", mayorBurst,
+			"Menor Burst en Ready", pcb.BurstEstimate)
+		if mayorBurst > pcb.BurstEstimate {
+			slog.Info("Proceso con menor ráfaga detectado. Desalojar", "PID nuevo", pcb.PID, "PID actual", mejorPID)
+			liberarCPU(mejorCPU)
+			timestamp := time.Now().UnixMilli()
+			calcularEstimacionRafaga(processes[mejorPID-1], int(timestamp))
 
-	if mayorBurst > pcb.BurstEstimate {
-		slog.Info("Proceso con menor ráfaga detectado. Desalojar", "PID nuevo", pcb.PID, "PID actual", mejorPID)
-		enviarInterruptACPU(mejorCPU)
-		if buscarCPUConPID(mejorCPU) != -1 {
-			liberarCPU(buscarCPUConPID(mejorCPU))
+			enviarInterruptACPU(mejorCPU)
+			// Aca deberías iniciar el proceso de desalojo
+			// Por ejemplo: mandar /interrupt al CPU que tiene colaComparar
+		} else {
+			slog.Info("No hay proceso con ráfaga más grande para desalojar")
 		}
-		// Aca deberías iniciar el proceso de desalojo
-		// Por ejemplo: mandar /interrupt al CPU que tiene colaComparar
 	}
 }
 

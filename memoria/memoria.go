@@ -298,7 +298,7 @@ func (gm *GestorMemoria) CargarPseudocodigo(pid int, archivo_pseudocodigo string
 
 	}
 
-	slog.Info("Pseudocódigo cargado", "PID", pid, "Instrucciones", indice, "Tamaño total (bytes)", totalBytes)
+	slog.Info("Pseudocódigo cargado", "PID", pid, "Instrucciones", indice)
 
 	return scanner.Err()
 }
