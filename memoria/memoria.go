@@ -257,7 +257,6 @@ func (gm *GestorMemoria) CargarPseudocodigo(pid int, archivo_pseudocodigo string
 	for scanner.Scan() {
 		instruccion := scanner.Text()
 		instruccionCopia := instruccion // crear una copia para tener dirección válida
-		//Comentario de Riku: ¿Por qué copiar? Porque si usás directamente &instruccion en el loop, todos los punteros terminan apuntando al mismo lugar en memoria, y eso es como tener clones de Link pero todos compartiendo el mismo corazón. ¡Una pesadilla!
 		InstruccionesPorProceso[pid][indice] = &instruccionCopia
 		indice++
 		/*
