@@ -208,8 +208,21 @@ func TraducirDireccionLogica(dir uint32, tablaRaiz *Tabla, config Config) (int, 
 	return -1, errors.New("fallo inesperado en la traducción")
 }
 
-//GESTIÓN DE MEMORIA
+// Función para buscar el siguiente marco disponible
+func (gm *GestorMemoria) BuscarProximoMarcoLibre() (int, error) {
+	gm.Mutex.Lock()
+	defer gm.Mutex.Unlock()
 
+	for i := 0; i < len(gm.MarcosLibres); i++ {
+		if !gm.MarcosLibres[i] {
+			gm.MarcosLibres[i] = true // marcar como ocupado
+			return i, nil
+		}
+	}
+	return -1, fmt.Errorf("no hay marcos libres disponibles")
+}
+
+// GESTIÓN DE MEMORIA
 func (gm *GestorMemoria) asignarPagina(tabla *Tabla, paginaLogica int, marco int) error {
 	bits := int(math.Log2(float64(gm.Config.EntriesPerPage)))
 	indices := make([]int, gm.Config.NumberOfLevels)
