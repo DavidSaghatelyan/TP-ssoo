@@ -416,6 +416,11 @@ func handleSyscall(w http.ResponseWriter, r *http.Request) {
 		if buscarCPUConPID(syscall.PID) != -1 {
 			liberarCPU(buscarCPUConPID(syscall.PID))
 		}
+		if !colaReady.IsEmpty() {
+			siguiente := colaReady.Dequeue()
+			ejecutarProceso(siguiente.PID, siguiente.ProgramCounter)
+		}
+
 		inst := InstanciasDisponibles(nombreDispositivo)
 		if inst != -1 {
 			manejarIO(syscall.PID, nombreDispositivo, t, inst)
@@ -425,10 +430,6 @@ func handleSyscall(w http.ResponseWriter, r *http.Request) {
 		/*cpu := buscarCPUConPID(syscall.PID)
 		//url := fmt.Sprintf("http://%s:%d/finalizadoOk", CPUsDisponibles[cpu].IP, CPUsDisponibles[cpu].Puerto)
 		http.Post(url, "application/json", nil)*/
-		if !colaReady.IsEmpty() {
-			siguiente := colaReady.Dequeue()
-			ejecutarProceso(siguiente.PID, siguiente.ProgramCounter)
-		}
 
 	case "INIT_PROC":
 		slog.Info("Syscall INIT_PROC recibida")
@@ -479,12 +480,12 @@ func handleSyscall(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		processes[syscall.PID-1].ProgramCounter = pc //Actualizo ProgramCounter
-		rafaga, err := strconv.Atoi(syscall.Params[1])
+		/*rafaga, err := strconv.Atoi(syscall.Params[1])
 		if err != nil {
 			slog.Error("Ráfaga inválida", "valor", syscall.Params[1])
 			return
 		}
-		calcularEstimacionRafaga(processes[syscall.PID-1], rafaga)
+		calcularEstimacionRafaga(processes[syscall.PID-1], rafaga)*/
 		pasarAready(processes[syscall.PID-1])
 		if hayCpuLibre() {
 			colaReady.Dequeue()
@@ -745,10 +746,7 @@ func finalizarProceso(pcb *PCB) {
 
 	// Ahora sí: pasar otro proceso de NEW a READY
 	intentarInicializarSiguiente()
-	slog.Info("Di de baja el proceso y estoy antes del if")
-	slog.Info("Largo colaReady ", "largo", colaReady.Length())
 	if !colaReady.IsEmpty() {
-		slog.Info("Di de baja el proceso y entre al if")
 		siguiente := colaReady.Dequeue()
 		ejecutarProceso(siguiente.PID, siguiente.ProgramCounter)
 	}
@@ -847,32 +845,41 @@ func verificarDesalojo(pcb *PCB) {
 	var mayorBurst float64 = -1
 
 	for cpuID, procIdx := range ProcesoXCpu {
-		if procIdx >= 0 && procIdx < len(processes) {
-			tiempoPasado := float64(time.Now().UnixMilli() - processes[procIdx].InitialBurst)
-			burst := processes[procIdx].BurstEstimate - tiempoPasado
+		if procIdx > 0 && procIdx <= len(processes) {
+			tiempoPasado := float64(time.Now().UnixMilli() - processes[procIdx-1].InitialBurst)
+			burst := processes[procIdx-1].BurstEstimate - tiempoPasado
 			if burst > mayorBurst {
 				mayorBurst = burst
 				mejorCPU = cpuID
 				mejorPID = procIdx
 			}
-			slog.Debug("Comparando ráfagas para posible desalojo",
-				"PID actual", processes[procIdx].PID,
+			slog.Info("Comparando ráfagas para posible desalojo",
+				"PID actual", processes[procIdx-1].PID,
 				"Estimación restante", burst,
 				"PID nuevo", pcb.PID,
 				"Estimación nueva", pcb.BurstEstimate)
+		} else if procIdx == 0 {
+			slog.Info("No hay procesos en CPUs para desalojar")
 		} else {
 			slog.Error("procIdx inválido en verificarDesalojo", "procIdx", procIdx)
 		}
 	}
+	if mejorCPU != -1 {
+		slog.Info("Comparo para desalojo",
+			"Mayor Burst en CPU", mayorBurst,
+			"Menor Burst en Ready", pcb.BurstEstimate)
+		if mayorBurst > pcb.BurstEstimate {
+			slog.Info("Proceso con menor ráfaga detectado. Desalojar", "PID nuevo", pcb.PID, "PID actual", mejorPID)
+			liberarCPU(mejorCPU)
+			timestamp := time.Now().UnixMilli()
+			calcularEstimacionRafaga(processes[mejorPID-1], int(timestamp))
 
-	if mayorBurst > pcb.BurstEstimate {
-		slog.Info("Proceso con menor ráfaga detectado. Desalojar", "PID nuevo", pcb.PID, "PID actual", mejorPID)
-		enviarInterruptACPU(mejorCPU)
-		if buscarCPUConPID(mejorCPU) != -1 {
-			liberarCPU(buscarCPUConPID(mejorCPU))
+			enviarInterruptACPU(mejorCPU)
+			// Aca deberías iniciar el proceso de desalojo
+			// Por ejemplo: mandar /interrupt al CPU que tiene colaComparar
+		} else {
+			slog.Info("No hay proceso con ráfaga más grande para desalojar")
 		}
-		// Aca deberías iniciar el proceso de desalojo
-		// Por ejemplo: mandar /interrupt al CPU que tiene colaComparar
 	}
 }
 
@@ -1002,6 +1009,7 @@ func pasarAready(proceso *PCB) {
 		slog.Info("Luego de ordenar largo cola", "largo", colaReady.Length())
 	}
 	if configKer.Scheduler_algorithm == "SRT" {
+		slog.Info("Verifico desalojo")
 		verificarDesalojo(proceso)
 	}
 }

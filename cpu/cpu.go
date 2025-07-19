@@ -451,7 +451,6 @@ func handleDispatch(w http.ResponseWriter, r *http.Request) {
 	}*/
 
 	//con .Decode le asigno a proceso los valores actuales a ejectuar, PID e Instruccion.
-	time.Sleep(100 * time.Millisecond)
 	var aux Proceso
 	if err := json.NewDecoder(r.Body).Decode(&aux); err != nil {
 		slog.Error("Error al recibir proceso", "error", err)
