@@ -122,6 +122,7 @@ type Proceso struct {
 type GestorMemoria struct {
 	Memoria             *MemoriaFisica
 	Config              Config
+	MarcosLibres        []bool
 	SiguienteMarcoLibre int
 	Procesos            map[int]*Proceso
 	Mutex               sync.Mutex
@@ -1170,11 +1171,12 @@ func main() {
 	dispositivosIO = map[string][]*string{}*/
 	fmt.Printf("Memoria total: %d bytes\n", len(memoria.Datos))
 	fmt.Printf("Espacio de usuario: desde %d hasta %d\n", memoria.InicioUsuario, memoria.FinUsuario)
-
+	cantMarcos := configMem.MemorySize / conf.PageSize
 	gestor := GestorMemoria{
 		Memoria:             &memoria,
 		Config:              configMem,
 		SiguienteMarcoLibre: memoria.InicioUsuario / configMem.PageSize,
+		MarcosLibres:        make([]bool, cantMarcos),
 		Procesos:            make(map[int]*Proceso),
 	}
 
