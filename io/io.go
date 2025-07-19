@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -143,10 +142,7 @@ func finalizarInstancia(nombre string, puerto int) {
 // --------------------------------------------------------------------------
 // MAIN
 func main() {
-
-	puerto := flag.String("puerto", "", "Puerto donde esta la IO")
-	archivo := filepath.Join("io", *puerto, ".log")
-	logFile, err := os.OpenFile(archivo, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
+	logFile, err := os.OpenFile("io.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
 	if err != nil {
 		panic("Cannot open log file: " + err.Error())
 	}
@@ -174,7 +170,7 @@ func main() {
 	kernelURL := fmt.Sprintf("http://%s:%d/handlePeticion", config.Ip_kernel, config.Port_kernel)
 	p := new(RequestToKernel)
 	name := flag.String("name", "", "nombre del dispositivo")
-	puerto = flag.Int("puerto", 0, "Puerto donde escucha esta instancia de IO")
+	puerto := flag.Int("puerto", 0, "Puerto donde escucha esta instancia de IO")
 	flag.Parse()
 
 	if *puerto == 0 || *name == "" {
