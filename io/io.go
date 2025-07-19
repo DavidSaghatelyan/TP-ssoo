@@ -25,17 +25,7 @@ const (
 	LevelInfo  = slog.Level(0)
 )
 
-// ------------------
-// LOGGER
-const (
-	LevelTrace = slog.Level(-8)
-	LevelDebug = slog.Level(-4)
-	LevelWarn  = slog.Level(4)
-	LevelError = slog.Level(8)
-	LevelInfo  = slog.Level(0)
-)
-
-func getLogLevel(config Config_IO) slog.Level {
+func getLogLevel(config Config) slog.Level {
 	switch config.Log_level {
 	case "TRACE":
 		return LevelTrace
