@@ -100,7 +100,7 @@ type EntradaTabla struct {
 }
 
 type Tabla struct {
-	Entradas []EntradaTabla
+	Entradas []*EntradaTabla
 	Marco    uint32
 }
 
@@ -126,6 +126,19 @@ type GestorMemoria struct {
 	SiguienteMarcoLibre int
 	Procesos            map[int]*Proceso
 	Mutex               sync.Mutex
+	UsoSwap             map[int][]EntradaSwap
+}
+
+type EntradaSwap struct {
+	Pagina int   // número de página en swap
+	Offset int64 // posición dentro del archivo swap
+	Tamaño int   // tamaño en bytes de la página
+	// otros campos que necesites
+}
+
+type SwapManager struct {
+	UsoSwap map[int][]EntradaSwap
+	// otros campos
 }
 
 // ------------------------------------------------------------------------------------------
@@ -152,7 +165,7 @@ func ValidarAcceso(dirFisica int, memoria MemoriaFisica) error {
 // Crear una tabla vacía
 func CrearTabla(config Config, nivel int) *Tabla {
 	tabla := &Tabla{
-		Entradas: make([]EntradaTabla, config.EntriesPerPage),
+		Entradas: make([]*EntradaTabla, config.EntriesPerPage),
 	}
 
 	// Si no es el último nivel, se crean subtablas
@@ -235,7 +248,7 @@ func (gm *GestorMemoria) asignarPagina(tabla *Tabla, paginaLogica int, marco int
 	for nivel := 0; nivel < gm.Config.NumberOfLevels; nivel++ {
 		idx := indices[nivel]
 		if nivel == gm.Config.NumberOfLevels-1 {
-			actual.Entradas[idx] = EntradaTabla{
+			actual.Entradas[idx] = &EntradaTabla{
 				Presente: true,
 				Marco:    marco,
 			}
@@ -447,48 +460,115 @@ func (gm *GestorMemoria) DesSuspenderProceso(pid int) (string, error) {
 	gm.Mutex.Lock()
 	defer gm.Mutex.Unlock()
 
-	//swapFile := filepath.Join(gm.Config.SwapfilePath, fmt.Sprintf("%d.swap", pid))
-	file, err := os.Open(gm.Config.SwapfilePath)
-	if err != nil {
-		return "", fmt.Errorf("no se pudo abrir el archivo de swap: %w", err)
-	}
-	defer file.Close()
+	gm.Mutex.Lock()
+	defer gm.Mutex.Unlock()
 
+	procesoAnterior, ok := gm.Procesos[pid]
+	if !ok {
+		return "", fmt.Errorf("el proceso con PID %d no existe", pid)
+	}
+
+	// 1. Liberar marcos previamente asignados
+	gm.LiberarMarcosDeProceso(pid, gm.Config.NumberOfLevels)
+
+	// 2. Crear nuevo proceso con nueva tabla
 	proceso := &Proceso{
 		PID:       pid,
 		TablaRaiz: CrearTabla(gm.Config, 0),
-		PC:        0,
+		PC:        procesoAnterior.PC,
 	}
 
-	scanner := bufio.NewScanner(file)
-	indice := 0
-	for scanner.Scan() {
-		if gm.SiguienteMarcoLibre*gm.Config.PageSize >= gm.Config.MemorySize {
-			return "", fmt.Errorf("memoria insuficiente para des-suspender proceso %d", pid)
-		}
-		instruccion := scanner.Text()
-		direccion := gm.SiguienteMarcoLibre * gm.Config.PageSize
-		copy(gm.Memoria.Datos[direccion:], []byte(instruccion))
-		err := gm.asignarPagina(proceso.TablaRaiz, indice, gm.SiguienteMarcoLibre)
+	// 3. Restaurar desde SWAP
+	swapFile, err := os.Open(gm.Config.SwapfilePath)
+	if err != nil {
+		return "", fmt.Errorf("no se pudo abrir el archivo de swap: %w", err)
+	}
+	defer swapFile.Close()
+
+	entradasSwap, ok := gm.UsoSwap[pid]
+	if !ok {
+		return "", fmt.Errorf("no hay entradas de swap para PID %d", pid)
+	}
+
+	tamPagina := gm.Config.PageSize
+	buffer := make([]byte, tamPagina)
+
+	for _, entrada := range entradasSwap {
+		// Leer la página desde offset en archivo swap
+		_, err := swapFile.ReadAt(buffer, entrada.Offset)
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("error leyendo desde SWAP: %w", err)
 		}
-		gm.SiguienteMarcoLibre++
-		indice++
+
+		// Buscar marco libre
+		marco, err := gm.BuscarProximoMarcoLibre()
+		if err != nil {
+			return "", fmt.Errorf("no hay marcos libres para restaurar proceso %d", pid)
+		}
+
+		// Copiar datos a memoria principal
+		dest := marco * tamPagina
+		copy(gm.Memoria.Datos[dest:dest+tamPagina], buffer)
+
+		// Asignar en tabla de páginas
+		err = gm.asignarPagina(proceso.TablaRaiz, entrada.Pagina, marco)
+		if err != nil {
+			return "", fmt.Errorf("error en asignarPagina: %w", err)
+		}
+
+		// // Métrica
+		// if m, ok := gm.Procesos[pid].AccesosMemoria; ok {
+		// 	m.SubidasAMemoria++
+		// }
 	}
 
-	if err := scanner.Err(); err != nil {
-		return "", err
-	}
-	proceso.PC = gm.Procesos[pid].PC
+	// 4. Liberar las entradas de swap para este proceso
+	delete(gm.UsoSwap, pid)
+
+	// 5. Actualizar mapa de procesos
 	gm.Procesos[pid] = proceso
 
-	if err := os.Remove(gm.Config.SwapfilePath); err != nil {
-		return "", fmt.Errorf("no se pudo eliminar el archivo swap: %w", err)
-	}
-	proceso.AccesosSwap++
-	slog.Info("Proceso dessuspendido ", "PID", pid)
+	slog.Info("Proceso dessuspendido", "PID", pid)
 	return "OK", nil
+}
+
+func (gm *GestorMemoria) LiberarMarcosDeProceso(pid int, niveles int) {
+	proceso, ok := gm.Procesos[pid]
+	if !ok || proceso.TablaRaiz == nil {
+		return
+	}
+
+	// Obtener todos los marcos asignados recorriendo las tablas de páginas
+	marcos := ObtenerMarcosAsignados(proceso.TablaRaiz, 1, niveles)
+
+	for _, marco := range marcos {
+		gm.LiberarMarco(marco)
+	}
+}
+
+func ObtenerMarcosAsignados(tabla *Tabla, nivelActual, nivelMax int) []int {
+	var marcos []int
+
+	for _, entrada := range tabla.Entradas {
+		if entrada == nil || !entrada.Presente {
+			continue
+		}
+
+		if nivelActual == nivelMax {
+			marcos = append(marcos, entrada.Marco)
+		} else if entrada.Subtabla != nil {
+			subMarcos := ObtenerMarcosAsignados(entrada.Subtabla, nivelActual+1, nivelMax)
+			marcos = append(marcos, subMarcos...)
+		}
+	}
+
+	return marcos
+}
+
+func (gm *GestorMemoria) LiberarMarco(marco int) {
+	if marco >= 0 && marco < len(gm.MarcosLibres) {
+		gm.MarcosLibres[marco] = false
+	}
 }
 
 // Función finalizar Proceso. Libera marcos y elimina swap del proceso finalizado.
@@ -1197,6 +1277,7 @@ func main() {
 		SiguienteMarcoLibre: memoria.InicioUsuario / configMem.PageSize,
 		MarcosLibres:        make([]bool, cantMarcos),
 		Procesos:            make(map[int]*Proceso),
+		UsoSwap:             make(map[int][]EntradaSwap),
 	}
 
 	manejarHTTP(&gestor)
