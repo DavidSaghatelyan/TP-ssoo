@@ -532,6 +532,7 @@ func handleCPU(w http.ResponseWriter, r *http.Request) {
 	slog.Info("CPU registrada exitosamente", "ID", nuevaCPU.ID, "IP", nuevaCPU.IP, "Puerto", nuevaCPU.Puerto)
 }
 
+// handleDispatch
 func ejecutarProceso(pid int, pc int) {
 	mutexCPUs.Lock()
 	defer mutexCPUs.Unlock()
