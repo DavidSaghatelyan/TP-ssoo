@@ -1065,7 +1065,7 @@ func desSuspenderProceso(pcb *PCB) bool {
 
 	resp, err := http.Post(url, "application/json", nil)
 	if err != nil || resp.StatusCode != http.StatusOK {
-		slog.Error("Error al dessuspender proceso en Memoria", "PID", pcb.PID)
+		slog.Warn("No es posible desuspender proceso de Memoria", "PID", pcb.PID)
 		return false
 	}
 
