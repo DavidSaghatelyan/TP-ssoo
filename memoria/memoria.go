@@ -1115,21 +1115,51 @@ func (gm *GestorMemoria) HandlerLeerUsuario(w http.ResponseWriter, r *http.Reque
 
 // Handler para escribir en la memoria
 func (gm *GestorMemoria) HandlerEscribirUsuario(w http.ResponseWriter, r *http.Request) {
-	pidStr := r.URL.Query().Get("pid")
-	dirStr := r.URL.Query().Get("direccion")
-	valorStr := r.URL.Query().Get("valor")
-
-	pid, _ := strconv.Atoi(pidStr)
-	dir, _ := strconv.ParseUint(dirStr, 10, 32)
-	valor, _ := strconv.Atoi(valorStr)
-
-	err := gm.EscribirUsuario(pid, uint32(dir), byte(valor))
+	var req struct {
+		PID             int    `json:"pid"`
+		DireccionFisica uint32 `json:"direccion_fisica"`
+		Contenido       []byte `json:"contenido"` // asumimos que es una página completa
+	}
+	err := json.NewDecoder(r.Body).Decode(&req)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, "JSON inválido: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 
+	if len(req.Contenido) != gm.Config.PageSize {
+		http.Error(w, fmt.Sprintf("Tamaño de página incorrecto. Esperado: %d, recibido: %d",
+			gm.Config.PageSize, len(req.Contenido)), http.StatusBadRequest)
+		return
+	}
+
+	// Escribir la página completa en memoria física
+	copy(gm.Memoria.Datos[req.DireccionFisica:], req.Contenido)
+
+	// Marcar marcos como ocupados
+	marco := req.DireccionFisica / uint32(gm.Config.PageSize)
+	gm.Mutex.Lock()
+	if int(marco) >= 0 && int(marco) < len(gm.MarcosLibres) {
+		gm.MarcosLibres[marco] = true
+	}
+
+	gm.Mutex.Unlock()
+
 	w.Write([]byte("OK"))
+	// pidStr := r.URL.Query().Get("pid")
+	// dirStr := r.URL.Query().Get("direccion")
+	// valorStr := r.URL.Query().Get("valor")
+
+	// pid, _ := strconv.Atoi(pidStr)
+	// dir, _ := strconv.ParseUint(dirStr, 10, 32)
+	// valor, _ := strconv.Atoi(valorStr)
+
+	// err := gm.EscribirUsuario(pid, uint32(dir), byte(valor))
+	// if err != nil {
+	// 	http.Error(w, err.Error(), http.StatusInternalServerError)
+	// 	return
+	// }
+
+	// w.Write([]byte("OK"))
 }
 
 // Handler para leer página completa
