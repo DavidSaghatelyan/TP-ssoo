@@ -129,18 +129,6 @@ type GestorMemoria struct {
 	UsoSwap             map[int][]EntradaSwap
 }
 
-type EntradaSwap struct {
-	Pagina int   // número de página en swap
-	Offset int64 // posición dentro del archivo swap
-	Tamaño int   // tamaño en bytes de la página
-	// otros campos que necesites
-}
-
-type SwapManager struct {
-	UsoSwap map[int][]EntradaSwap
-	// otros campos
-}
-
 // ------------------------------------------------------------------------------------------
 // FUNCIONES
 // Creo la memoria como tal
@@ -152,6 +140,14 @@ func CrearMemoria(config Config) MemoriaFisica {
 		InicioUsuario: TamKernel,
 		FinUsuario:    config.MemorySize - 1,
 	}
+}
+
+// MANEJO DE SWAP
+type EntradaSwap struct {
+	Pagina int   // número de página en swap
+	Offset int64 // posición dentro del archivo swap
+	Tamaño int   // tamaño en bytes de la página
+	// otros campos que necesites
 }
 
 // Valido que la dirección apunte al espacio de usuario
@@ -171,8 +167,10 @@ func CrearTabla(config Config, nivel int) *Tabla {
 	// Si no es el último nivel, se crean subtablas
 	if nivel < config.NumberOfLevels-1 {
 		for i := 0; i < config.EntriesPerPage; i++ {
-			tabla.Entradas[i].Subtabla = CrearTabla(config, nivel+1)
-			tabla.Entradas[i].Presente = true
+			tabla.Entradas[i] = &EntradaTabla{
+				Presente: true,
+				Subtabla: CrearTabla(config, nivel+1),
+			}
 		}
 	}
 
@@ -1244,6 +1242,7 @@ func main() {
 		panic("Cannot open log file: " + err.Error())
 	}
 	defer logFile.Close()
+
 	// Crear un handler que escriba en el archivo
 	handler := slog.NewTextHandler(logFile, &slog.HandlerOptions{
 		Level: slog.LevelInfo, // Puedes cambiar a LevelDebug, etc.
@@ -1263,11 +1262,10 @@ func main() {
 	// Establecemos log level
 	slog.SetLogLoggerLevel(getLogLevel(configMem))
 
+	//CREAR MEMORIA
 	memoria := CrearMemoria(configMem)
 	InstruccionesPorProceso = make(map[int][]string)
 
-	/*InstruccionesPorProceso = map[int][]*string{} //Ver porque tira undefined
-	dispositivosIO = map[string][]*string{}*/
 	fmt.Printf("Memoria total: %d bytes\n", len(memoria.Datos))
 	fmt.Printf("Espacio de usuario: desde %d hasta %d\n", memoria.InicioUsuario, memoria.FinUsuario)
 	cantMarcos := configMem.MemorySize / conf.PageSize
