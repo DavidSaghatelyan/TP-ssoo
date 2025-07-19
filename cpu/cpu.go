@@ -340,7 +340,7 @@ func (cache *CachePaginas) ObtenerPagina(pid int, pagina uint32, mmu *MMU) ([]by
 						dirFisica, err := mmu.Traducir(entrada.PID, entrada.Pagina*uint32(mmu.TamPagina))
 						if err == nil {
 							//POST
-							mmu.EscribirEnMemoria(dirFisica, entrada.Contenido)
+							mmu.EscribirEnMemoria(dirFisica, entrada.Contenido, entrada.PID)
 						}
 
 						*entrada = EntradaCache{
@@ -367,8 +367,9 @@ func (cache *CachePaginas) ObtenerPagina(pid int, pagina uint32, mmu *MMU) ([]by
 }
 
 // Si la cache está llena, mandamos el dato modificado de la entrada a eliminar a memoria. Funcion hijo de obtenerPagina
-func (mmu *MMU) EscribirEnMemoria(dirFisica uint32, contenido []byte) error {
+func (mmu *MMU) EscribirEnMemoria(dirFisica uint32, contenido []byte, pid int) error {
 	payload := map[string]interface{}{
+		"pid":              pid,
 		"direccion_fisica": dirFisica,
 		"contenido":        contenido,
 	}
@@ -697,10 +698,10 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 			contenido[(int(offset)+i)%len(contenido)] = dato[i]
 			Logger.Info(fmt.Sprintf("PID:%d - Acción: Write - Dirección Física: %d - Valor: %d", pcb.PID, int(dirFisica)+(i%len(contenido)), dato[i]))
 			if i == len(dato)-1 {
-				mmu.EscribirEnMemoria(dirFisica, contenido)
+				mmu.EscribirEnMemoria(dirFisica, contenido, pcb.PID)
 
 			} else if (int(offset)+i)%len(contenido) == len(contenido)-1 {
-				mmu.EscribirEnMemoria(dirFisica, contenido)
+				mmu.EscribirEnMemoria(dirFisica, contenido, pcb.PID)
 				pagina = pagina + 1
 				contenido, err = cache.ObtenerPagina(pcb.PID, pagina, mmu)
 				offset = 0
@@ -920,6 +921,8 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 		// No incrementamos el PC porque el proceso termina
 		Logger.Info(fmt.Sprintf("PID %d finalizado correctamente", pcb.PID))
 		slog.Info(fmt.Sprintf("PID %d finalizado correctamente", pcb.PID))
+		//aveces esperaba la rta, pero cuando kernel lo recibe, me responde OK y me manda el prox prceso
+		//esto espera la rta en paralelo.
 		go func() {
 			err := hacerSyscall("EXIT", payload)
 			if err != nil {
@@ -1091,7 +1094,6 @@ func main() {
 	slog.Info("Servidor de CPU iniciado", "puerto", puerto)
 	Logger.Info("Servidor de CPU iniciado", "puerto", puerto)
 	addr := fmt.Sprintf(":%d", *puerto)
-	darInstancia()
 	err = http.ListenAndServe(addr, nil)
 	if err != nil {
 		Logger.Error("Error al iniciar el servidor de CPU", "error", err)
