@@ -407,8 +407,8 @@ func handleSyscall(w http.ResponseWriter, r *http.Request) {
 			calcularEstimacionRafaga(processes[syscall.PID-1], rafaga)
 		}
 		processes[syscall.PID-1].CambiarEstado("BLOCKED")
-
-		watcherSuspension(processes[syscall.PID-1])
+		var detenerWatcher bool = false
+		watcherSuspension(processes[syscall.PID-1], &detenerWatcher)
 
 		slog.Info(fmt.Sprintf("## %d - Bloqueado por IO: %s", syscall.PID, nombreDispositivo))
 		//slog.Info("Encolado en cola de bloqueados del dispositvo "+nombreDispositivo, "PID", syscall.PID)
@@ -631,7 +631,8 @@ func realizarDump(pid int, rafaga int) {
 	}
 	processes[pid-1].CambiarEstado("BLOCKED")
 	colaBlocked.Enqueue(processes[pid-1])
-	watcherSuspension(processes[pid-1])
+	var detenerWatcher bool = false
+	watcherSuspension(processes[pid-1], &detenerWatcher)
 	if buscarCPUConPID(pid) != -1 {
 		liberarCPU(buscarCPUConPID(pid))
 	}
@@ -641,8 +642,8 @@ func realizarDump(pid int, rafaga int) {
 	}
 
 	url := fmt.Sprintf("http://%s:%d/dump_memory?pid=%d", configKer.Ip_memory, configKer.Port_memory, pid)
-	resp, err := http.Get(url)
-	if err != nil || resp.StatusCode != http.StatusOK {
+	_, err := http.Get(url)
+	if err != nil {
 		slog.Error("Error al pedir DUMP_MEMORY", "PID", pid, "error", err)
 		finalizarProceso(processes[pid-1])
 		return
@@ -650,7 +651,7 @@ func realizarDump(pid int, rafaga int) {
 	slog.Info("Dump de memoria generado correctamente")
 
 	colaBlocked.Dequeue()
-
+	detenerWatcher = true
 	if processes[pid-1].CurrentState == "BLOCKED" {
 		pasarAready(processes[pid-1])
 	} else { //if processes[pid-1].CurrentState == "SUSPENDED_BLOCKED"
@@ -1035,13 +1036,16 @@ func manejarIO(pid int, nombreIO string, tiempo int, inst int) {
 	defer manejarRespuestaDeIo(pid, nombreIO, inst, resp)
 }
 
-func watcherSuspension(pcb *PCB) {
+func watcherSuspension(pcb *PCB, termina *bool) {
 	go func() {
 		tiempoInicio := time.UnixMilli(pcb.LastStateChange)
 
 		for {
-			time.Sleep(100 * time.Millisecond)
+			time.Sleep(10 * time.Millisecond)
 
+			if *termina {
+				return
+			}
 			if pcb.CurrentState != "BLOCKED" {
 				return
 			}
@@ -1077,8 +1081,8 @@ func suspenderProceso(pcb *PCB) {
 	url := fmt.Sprintf("http://%s:%d/suspender", configKer.Ip_memory, configKer.Port_memory)*/
 	url := fmt.Sprintf("http://%s:%d/suspender?pid=%d", configKer.Ip_memory, configKer.Port_memory, pcb.PID)
 
-	resp, err := http.Post(url, "application/json", nil)
-	if err != nil || resp.StatusCode != http.StatusOK {
+	_, err := http.Post(url, "application/json", nil)
+	if err != nil {
 		slog.Error("Error al suspender proceso en Memoria", "PID", pcb.PID)
 		return
 	}
@@ -1086,7 +1090,6 @@ func suspenderProceso(pcb *PCB) {
 	colaSuspBlocked.Enqueue(pcb)
 	slog.Info("Proceso suspendido correctamente", "PID", pcb.PID)
 	intentarInicializarSiguiente()
-
 }
 
 // --------------------------------------------------------------------------

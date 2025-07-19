@@ -228,15 +228,15 @@ func (mmu *MMU) ConsultarPaginaEnMemoria(pid int, pagina uint32) (uint32, error)
 	var respuesta struct {
 		Marco uint32 `json:"marco"`
 	}
-	
+
 	if err := json.NewDecoder(resp.Body).Decode(&respuesta); err != nil {
 		slog.Error("Error al parsear JSON de respuesta", "error", err)
 		Logger.Error("Error al parsear JSON de respuesta", "error", err)
 		return 0, err
 	}
-	
+
 	Logger.Info("Obtener Marco: PID: %d - OBTENER MARCO - Página: %d - Marco: %d", pid, pagina, respuesta.Marco)
-	return respuesta.Marco, nil	
+	return respuesta.Marco, nil
 }
 
 /*---------------------------------*/
@@ -882,8 +882,8 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 				return
 			}
 		}()
-
-		pcb.PC++
+		procesos[pcb.PID].TERMINADO = true
+		//pcb.PC++
 
 	case "EXIT": //se avisa a Kernel de que se ejecuto sysc, aviso eso con postrequest
 		Logger.Info(fmt.Sprintf("PID %d ejecuta EXIT", pcb.PID))
