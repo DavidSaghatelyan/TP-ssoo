@@ -1115,12 +1115,14 @@ func (gm *GestorMemoria) HandlerLeerUsuario(w http.ResponseWriter, r *http.Reque
 
 // Handler para escribir en la memoria
 func (gm *GestorMemoria) HandlerEscribirUsuario(w http.ResponseWriter, r *http.Request) {
+	slog.Info("Estoy en HandlerEscribirUsuario")
 	var req struct {
 		PID             int    `json:"pid"`
 		DireccionFisica uint32 `json:"direccion_fisica"`
 		Contenido       []byte `json:"contenido"` // asumimos que es una página completa
 	}
 	err := json.NewDecoder(r.Body).Decode(&req)
+	slog.Info("Payload recibido de CPU", "PID", req.PID, "Direccion Fisica", req.DireccionFisica, "Contenido", req.Contenido)
 	if err != nil {
 		http.Error(w, "JSON inválido: "+err.Error(), http.StatusBadRequest)
 		return
@@ -1133,9 +1135,11 @@ func (gm *GestorMemoria) HandlerEscribirUsuario(w http.ResponseWriter, r *http.R
 	}
 
 	// Escribir la página completa en memoria física
+	slog.Info("Estoy escribiendo la pagina en memoria fisica")
 	copy(gm.Memoria.Datos[req.DireccionFisica:], req.Contenido)
 
 	// Marcar marcos como ocupados
+	slog.Info("Estoy marcando marcos como ocupados")
 	marco := req.DireccionFisica / uint32(gm.Config.PageSize)
 	gm.Mutex.Lock()
 	if int(marco) >= 0 && int(marco) < len(gm.MarcosLibres) {
@@ -1245,6 +1249,7 @@ func (gm *GestorMemoria) HandlerObtenerMarco(w http.ResponseWriter, r *http.Requ
 
 	// Decodificar body
 	err := json.NewDecoder(r.Body).Decode(&req)
+	slog.Info("Recibi parametros de CPU", "PID", req.PID, "Pagina", req.Pagina)
 	if err != nil {
 		http.Error(w, "Error al decodificar request", http.StatusBadRequest)
 		return
@@ -1252,6 +1257,7 @@ func (gm *GestorMemoria) HandlerObtenerMarco(w http.ResponseWriter, r *http.Requ
 
 	// Buscar proceso
 	proceso, ok := gm.Procesos[req.PID]
+	slog.Info("Proceso encontrado", "Proceso", proceso)
 	if !ok {
 		http.Error(w, "Proceso no encontrado", http.StatusNotFound)
 		return
@@ -1259,6 +1265,7 @@ func (gm *GestorMemoria) HandlerObtenerMarco(w http.ResponseWriter, r *http.Requ
 
 	// Traducir página a marco
 	marco, err := gm.BuscarEnTablas(proceso.TablaRaiz.Marco, req.Pagina)
+	slog.Info("Traduccion Pagina a Marco", "Marco", marco)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Error al buscar marco: %v", err), http.StatusInternalServerError)
 		return

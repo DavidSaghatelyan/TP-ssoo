@@ -208,42 +208,35 @@ func (tlb *TLB) Agregar(pid int, pagina uint32, marco uint32) {
 /*ConsultarPaginaEnMemoria*/
 // consultamos en la tabla de paginas, en qué marco se enmcuentra la pagina que busco. Funcion hijo de Traducir
 func (mmu *MMU) ConsultarPaginaEnMemoria(pid int, pagina uint32) (uint32, error) {
-	resp, err := http.Get(fmt.Sprintf("http://%s:%d/obtener_marco?pid=%d&pagina=%d", configM.IPMemory, configM.PortMemory, pid, pagina))
+	Logger.Info("Consultando Pagina en Memoria", "PID", pid, "Pagina", pagina)
+	url := fmt.Sprintf("http://%s:%d/obtener_marco", configM.IPMemory, configM.PortMemory)
+	payload := map[string]int{"pid": pid, "pagina": int(pagina)}
+	jsonData, err := json.Marshal(payload)
 	if err != nil {
-		slog.Error("error al hacer GET a memoria: ", "error", err)
-		Logger.Error("error al hacer GET a memoria: ", "error", err)
+		Logger.Error("Error serializando JSON para dispatch", "PID", pid, "error", err)
+		slog.Error("Error serializando JSON para dispatch", "PID", pid, "error", err)
+		return 0, err
+	}
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	if err != nil || resp.StatusCode != http.StatusOK {
+		Logger.Error("Error al consultar pagina en Memoria", "PID", pid, "error", err)
+		slog.Error("Error al consultar pagina en Memoria", "PID", pid, "error", err)
+		return 0, err
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		slog.Error(fmt.Sprintf("memoria devolvió status: %d", resp.StatusCode))
-		Logger.Error(fmt.Sprintf("memoria devolvió status: %d", resp.StatusCode))
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		slog.Error("Error leyendo cuerpo de respuesta", "error", err)
-		Logger.Error("Error leyendo cuerpo de respuesta", "error", err)
-	}
-
 	var respuesta struct {
-		Frame uint32 `json:"frame"`
+		Marco uint32 `json:"marco"`
 	}
-
-	err = json.Unmarshal(body, &respuesta)
-	if err != nil {
+	
+	if err := json.NewDecoder(resp.Body).Decode(&respuesta); err != nil {
 		slog.Error("Error al parsear JSON de respuesta", "error", err)
 		Logger.Error("Error al parsear JSON de respuesta", "error", err)
 		return 0, err
 	}
-
-	if err := json.NewDecoder(resp.Body).Decode(&respuesta); err != nil {
-		return 0, err
-	}
-
-	log.Printf("Obtener Marco: “PID: %d - OBTENER MARCO - Página: %d - Marco: %d", pid, pagina, respuesta.Frame)
-
-	return respuesta.Frame, nil
+	
+	Logger.Info("Obtener Marco: PID: %d - OBTENER MARCO - Página: %d - Marco: %d", pid, pagina, respuesta.Marco)
+	return respuesta.Marco, nil	
 }
 
 /*---------------------------------*/
@@ -373,8 +366,9 @@ func (mmu *MMU) EscribirEnMemoria(dirFisica uint32, contenido []byte, pid int) e
 		"direccion_fisica": dirFisica,
 		"contenido":        contenido,
 	}
-
 	jsonData, err := json.Marshal(payload)
+	Logger.Info(fmt.Sprintf("Payload a Memoria", "pid", pid, "direccion_fisica", dirFisica, "contenido", contenido))
+
 	if err != nil {
 		return fmt.Errorf("fallo serializando payload: %w", err)
 	}
@@ -634,7 +628,7 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 	if len(inst.Args) == 2 {
 		log.Printf("## PID: %d - Ejecutando: %s - %s - %s", pcb.PID, inst.Tipo, inst.Args[0], inst.Args[1])
 	}
-	Logger.Info("Entré y ek tipo es ", "tipo", inst.Tipo)
+	Logger.Info("Entré y el tipo es ", "tipo", inst.Tipo)
 	switch inst.Tipo {
 	case "NOOP":
 		slog.Info(fmt.Sprintf("Ejecutando instrucción NOOP para PID %d", pcb.PID))
@@ -648,6 +642,7 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 
 	case "WRITE":
 
+		Logger.Info("Entre a WRITE")
 		if len(inst.Args) < 2 {
 			Logger.Error("WRITE mal formada")
 			slog.Error("WRITE mal formada")
@@ -655,6 +650,7 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 		}
 
 		// Paso a numero
+		Logger.Info("Obteniendo argumentos", "Arg 0", inst.Args[0], "Arg 1", inst.Args[1])
 		dirLogica, err := strconv.ParseUint(inst.Args[0], 10, 32)
 		if err != nil {
 			Logger.Error("WRITE: dirección inválida")
@@ -666,13 +662,14 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 		dirLogicaUint := uint32(dirLogica)
 
 		// Traducción a dirección física, obtenemos marco (desde TLB o memoria)
+		Logger.Info("Traduciendo a Direccion Fisica", "Direccion Logica", dirLogicaUint)
 		dirFisica, err := mmu.Traducir(pcb.PID, dirLogicaUint)
 		if err != nil {
 			Logger.Error(fmt.Sprintf("Fallo en traducción de WRITE: %v", err))
 			slog.Error(fmt.Sprintf("Fallo en traducción de WRITE: %v", err))
 			return
 		}
-
+		Logger.Info("Determinando pagina y offset", "Direccion Fisica", dirFisica)
 		// Determinar página y offset
 		tamPagina := mmu.TamPagina
 		pagina := dirLogicaUint / uint32(tamPagina)
@@ -684,6 +681,7 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 			Logger.Error(fmt.Sprintf("Fallo al obtener página en WRITE: %v", err))
 			return
 		}
+		Logger.Info("Contenido pagina", "Contenido", contenido)
 
 		// Validación de espacio
 		if len(contenido[:offset])+len(dato) > len(contenido) {
@@ -693,7 +691,7 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 
 		// Escritura del string en la página
 		for i := 0; i < len(dato); i++ {
-
+			Logger.Info("Escribo pagina", "Nro", i)
 			contenido[(int(offset)+i)%len(contenido)] = dato[i]
 			Logger.Info(fmt.Sprintf("PID:%d - Acción: Write - Dirección Física: %d - Valor: %d", pcb.PID, int(dirFisica)+(i%len(contenido)), dato[i]))
 			if i == len(dato)-1 {
