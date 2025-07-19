@@ -971,8 +971,8 @@ func manejarRespuestaDeIo(pid int, nombreIO string, inst int, resp *http.Respons
 		intentarInicializarSiguiente()
 	}
 	if hayCpuLibre() {
-		colaReady.Dequeue()
-		ejecutarProceso(processes[pid-1].PID, processes[pid-1].ProgramCounter)
+		siguiente := colaReady.Dequeue()
+		ejecutarProceso(siguiente.PID, siguiente.ProgramCounter)
 	}
 
 	if !colaBloqueadosIO[nombreIO].IsEmpty() {
