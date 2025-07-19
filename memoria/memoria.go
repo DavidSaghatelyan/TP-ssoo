@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -867,44 +866,79 @@ func (gm *GestorMemoria) obtenerMarcosProceso(tabla *Tabla) []int {
 	return marcos
 }
 
-func (gm *GestorMemoria) BuscarEnTablas(tablaRaizmarco uint32, nroPagina uint32) (uint32, error) {
+func (gm *GestorMemoria) BuscarMarcoAsignado(tabla *Tabla, nroPagina uint32) (int, error) {
 	niveles := gm.Config.NumberOfLevels
 	entradas := gm.Config.EntriesPerPage
 
-	// Calculamos el tamaño de índice por nivel
+	// bits usados por nivel
 	bitsPorNivel := int(math.Log2(float64(entradas)))
-	mascaraNivel := (1 << bitsPorNivel) - 1
+	mascara := (1 << bitsPorNivel) - 1
 
-	// Extraer índices por nivel (del más alto al más bajo)
+	// calcular índices por nivel (del más alto al más bajo)
 	indices := make([]uint32, niveles)
 	for i := niveles - 1; i >= 0; i-- {
-		indices[i] = nroPagina & uint32(mascaraNivel)
+		indices[i] = nroPagina & uint32(mascara)
 		nroPagina >>= bitsPorNivel
 	}
 
-	// Simulación: navegar por las tablas en memoria
-	marcoActual := tablaRaizmarco
-
+	actual := tabla
 	for nivel := 0; nivel < niveles; nivel++ {
-		dirFisica := marcoActual*uint32(gm.Config.PageSize) + indices[nivel]*4
-
-		// Simular retardo de acceso
-		time.Sleep(time.Duration(gm.Config.MemoryDelay) * time.Millisecond)
-
-		// Leer 4 bytes → próximo marco (usamos uint32)
-		if int(dirFisica+4) > len(gm.Memoria.Datos) {
-			return 0, fmt.Errorf("fuera de límites de memoria")
+		idx := indices[nivel]
+		if int(idx) >= len(actual.Entradas) || actual.Entradas[idx] == nil || !actual.Entradas[idx].Presente {
+			return -1, fmt.Errorf("entrada no presente en nivel %d, índice %d", nivel, idx)
 		}
-		siguiente := binary.LittleEndian.Uint32(gm.Memoria.Datos[dirFisica : dirFisica+4])
 
-		// log opcional de acceso por nivel
-		log.Printf("Acceso tabla nivel %d, índice %d → marco %d", nivel, indices[nivel], siguiente)
+		if nivel == niveles-1 {
+			return actual.Entradas[idx].Marco, nil
+		}
 
-		marcoActual = siguiente
+		actual = actual.Entradas[idx].Subtabla
+		if actual == nil {
+			return -1, fmt.Errorf("subtabla nula en nivel %d", nivel)
+		}
 	}
 
-	return marcoActual, nil // marco de datos reales
+	return -1, fmt.Errorf("no se encontró el marco")
 }
+
+// func (gm *GestorMemoria) BuscarEnTablas(tablaRaizmarco uint32, nroPagina uint32) (uint32, error) {
+// 	niveles := gm.Config.NumberOfLevels
+// 	entradas := gm.Config.EntriesPerPage
+
+// 	// Calculamos el tamaño de índice por nivel
+// 	bitsPorNivel := int(math.Log2(float64(entradas)))
+// 	mascaraNivel := (1 << bitsPorNivel) - 1
+
+// 	// Extraer índices por nivel (del más alto al más bajo)
+// 	indices := make([]uint32, niveles)
+// 	for i := niveles - 1; i >= 0; i-- {
+// 		indices[i] = nroPagina & uint32(mascaraNivel)
+// 		nroPagina >>= bitsPorNivel
+// 	}
+
+// 	// Simulación: navegar por las tablas en memoria
+// 	marcoActual := tablaRaizmarco
+
+// 	for nivel := 0; nivel < niveles; nivel++ {
+// 		dirFisica := marcoActual*uint32(gm.Config.PageSize) + indices[nivel]*4
+
+// 		// Simular retardo de acceso
+// 		time.Sleep(time.Duration(gm.Config.MemoryDelay) * time.Millisecond)
+
+// 		// Leer 4 bytes → próximo marco (usamos uint32)
+// 		if int(dirFisica+4) > len(gm.Memoria.Datos) {
+// 			return 0, fmt.Errorf("fuera de límites de memoria")
+// 		}
+// 		siguiente := binary.LittleEndian.Uint32(gm.Memoria.Datos[dirFisica : dirFisica+4])
+
+// 		// log opcional de acceso por nivel
+// 		log.Printf("Acceso tabla nivel %d, índice %d → marco %d", nivel, indices[nivel], siguiente)
+
+// 		marcoActual = siguiente
+// 	}
+
+// 	return marcoActual, nil // marco de datos reales
+// }
 
 // DECLARACIÓN DE HANDLERS PARA ENDPOINTS
 func manejarHTTP(gm *GestorMemoria) {
@@ -1268,11 +1302,18 @@ func (gm *GestorMemoria) HandlerObtenerMarco(w http.ResponseWriter, r *http.Requ
 	}
 
 	// Traducir página a marco
-	marco, err := gm.BuscarEnTablas(proceso.TablaRaiz.Marco, req.Pagina)
-	slog.Info("Traduccion Pagina a Marco", "Marco", marco)
+	// marco, err := gm.BuscarEnTablas(proceso.TablaRaiz.Marco, req.Pagina)
+	// slog.Info("Traduccion Pagina a Marco", "Marco", marco)
+	// if err != nil {
+	// 	http.Error(w, fmt.Sprintf("Error al buscar marco: %v", err), http.StatusInternalServerError)
+	// 	return
+	// }
+
+	marco, err := gm.BuscarMarcoAsignado(proceso.TablaRaiz, req.Pagina)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Error al buscar marco: %v", err), http.StatusInternalServerError)
-		return
+		log.Println("Error:", err)
+	} else {
+		log.Println("Marco asignado:", marco)
 	}
 
 	// Log de acceso a tabla de páginas
@@ -1283,7 +1324,7 @@ func (gm *GestorMemoria) HandlerObtenerMarco(w http.ResponseWriter, r *http.Requ
 	resp := struct {
 		Marco uint32 `json:"marco"`
 	}{
-		Marco: marco,
+		Marco: uint32(marco),
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)
