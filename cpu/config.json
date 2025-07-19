@@ -5,7 +5,7 @@
     "ip_kernel": "192.168.1.81",
     "port_kernel": 8002,
     "tlb_entries": 4,
-    "tlb_replacement": "FIFO",
+    "tlb_replacement": "LRU",
     "cache_entries": 0,
     "cache_replacement": "CLOCK-M",
     "cache_delay": 250,
