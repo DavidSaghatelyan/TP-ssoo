@@ -351,7 +351,8 @@ func (gm *GestorMemoria) InicializarProceso(pid int, script string, tamanio int)
 	cantPaginas := int(math.Ceil(float64(tamanio) / float64(gm.Config.PageSize)))
 	slog.Info("Asignando páginas al proceso", "PID", pid, "Cantidad de páginas", cantPaginas)
 	for i := 0; i < cantPaginas; i++ {
-		if gm.SiguienteMarcoLibre*gm.Config.PageSize >= gm.Config.MemorySize {
+		gm.SiguienteMarcoLibre, err = gm.BuscarProximoMarcoLibre()
+		if err != nil {
 			slog.Error("Memoria llena al asignar página", "PID", pid, "Página", i)
 			return nil, fmt.Errorf("memoria llena, no se puede asignar más páginas al proceso %d", pid)
 		}
@@ -362,7 +363,6 @@ func (gm *GestorMemoria) InicializarProceso(pid int, script string, tamanio int)
 			return nil, fmt.Errorf("fallo asignando página %d: %w", i, err)
 		}
 
-		gm.SiguienteMarcoLibre++
 	}
 
 	gm.Procesos[pid] = proceso
