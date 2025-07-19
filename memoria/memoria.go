@@ -852,12 +852,13 @@ func (gm *GestorMemoria) MemoryDump(pid int) error {
 func (gm *GestorMemoria) obtenerMarcosProceso(tabla *Tabla) []int {
 	var marcos []int
 	for _, entrada := range tabla.Entradas {
-		if entrada.Presente {
-			if entrada.Subtabla != nil {
-				marcos = append(marcos, gm.obtenerMarcosProceso(entrada.Subtabla)...)
-			} else {
-				marcos = append(marcos, entrada.Marco)
-			}
+		if entrada == nil || !entrada.Presente {
+			continue
+		}
+		if entrada.Subtabla != nil {
+			marcos = append(marcos, gm.obtenerMarcosProceso(entrada.Subtabla)...)
+		} else {
+			marcos = append(marcos, entrada.Marco)
 		}
 	}
 	return marcos
