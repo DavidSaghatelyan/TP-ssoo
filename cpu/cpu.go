@@ -210,7 +210,7 @@ func (tlb *TLB) Agregar(pid int, pagina uint32, marco uint32) {
 func (mmu *MMU) ConsultarPaginaEnMemoria(pid int, pagina uint32) (uint32, error) {
 	Logger.Info("Consultando Pagina en Memoria", "PID", pid, "Pagina", pagina)
 	url := fmt.Sprintf("http://%s:%d/obtener_marco", configM.IPMemory, configM.PortMemory)
-	payload := map[string]int{"pid": pid, "pagina": int(pagina)}
+	payload := map[string]any{"pid": pid, "pagina": pagina}
 	jsonData, err := json.Marshal(payload)
 	if err != nil {
 		Logger.Error("Error serializando JSON para dispatch", "PID", pid, "error", err)
@@ -404,21 +404,10 @@ func (mmu *MMU) PedirContenidoPagina(pid int, pagina uint32) ([]byte, error) {
 	}
 
 	// 2. Pedir contenido a Memoria
-	url := fmt.Sprintf("http://%s:%d/escribir_memoria_usuario/", configM.IPMemory, configM.PortMemory)
-	body := map[string]any{
-		"direccion_fisica": dirFisica,
-		"tamano":           mmu.TamPagina,
-	}
+	url := fmt.Sprintf("http://%s:%d/leer_pagina_completa?direccion=%d", configM.IPMemory, configM.PortMemory, dirFisica)
 
-	//convertivo el json a array de bytes
-	jsonData, err := json.Marshal(body)
-	if err != nil {
-		return nil, fmt.Errorf("error armando JSON: %v", err)
-	}
-
-	//POST, esto es síncronico, espero la respuesta
-	//bytes.NewBuffer convierte el array en buffer de lectura/escritura
-	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	Logger.Info("Leyendo pagina completa", "Pagina", pagina, "Dir Fisica", dirFisica)
+	resp, err := http.Get(url)
 	if err != nil {
 		return nil, fmt.Errorf("fallo conexión con Memoria: %v", err)
 	}
@@ -433,7 +422,7 @@ func (mmu *MMU) PedirContenidoPagina(pid int, pagina uint32) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fallo al leer contenido: %v", err)
 	}
-
+	Logger.Info("Retornando contenido")
 	return contenido, nil
 }
 

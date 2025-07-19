@@ -149,9 +149,9 @@ type EntradaSwap struct {
 
 // Valido que la dirección apunte al espacio de usuario
 func ValidarAcceso(dirFisica int, memoria MemoriaFisica) error {
-	if dirFisica < memoria.InicioUsuario || dirFisica > memoria.FinUsuario {
+	/*if dirFisica < memoria.InicioUsuario || dirFisica > memoria.FinUsuario {
 		return errors.New("acceso no autorizado: fuera del espacio de usuario")
-	}
+	}*/ 
 	return nil
 }
 
@@ -760,11 +760,13 @@ func (gm *GestorMemoria) LeerPaginaCompleta(dirFisica int) ([]byte, error) {
 	gm.Mutex.Lock()
 	defer gm.Mutex.Unlock()
 
+	slog.Info("Validando Acceso")
 	if err := ValidarAcceso(dirFisica, *gm.Memoria); err != nil {
 		return nil, err
 	}
 
 	if dirFisica%gm.Config.PageSize != 0 {
+		slog.Info("La dirección no es el inicio de una página")
 		return nil, fmt.Errorf("la dirección %d no es el inicio de una página", dirFisica)
 	}
 
@@ -779,7 +781,7 @@ func (gm *GestorMemoria) LeerPaginaCompleta(dirFisica int) ([]byte, error) {
 	contenido := make([]byte, fin-dirFisica)
 	copy(contenido, gm.Memoria.Datos[dirFisica:fin])
 
-	log.Printf("Lectura - Dir. Física: %d - Tamaño: %d", dirFisica, gm.Config.PageSize)
+	slog.Info("Lectura - Dir. Física: %d - Tamaño: %d", dirFisica, gm.Config.PageSize)
 
 	return contenido, nil
 }
@@ -1119,14 +1121,13 @@ func (gm *GestorMemoria) HandlerLeerUsuario(w http.ResponseWriter, r *http.Reque
 
 // Handler para escribir en la memoria
 func (gm *GestorMemoria) HandlerEscribirUsuario(w http.ResponseWriter, r *http.Request) {
-	slog.Info("Estoy en HandlerEscribirUsuario")
 	var req struct {
 		PID             int    `json:"pid"`
 		DireccionFisica uint32 `json:"direccion_fisica"`
 		Contenido       []byte `json:"contenido"` // asumimos que es una página completa
 	}
 	err := json.NewDecoder(r.Body).Decode(&req)
-	slog.Info("Payload recibido de CPU", "PID", req.PID, "Direccion Fisica", req.DireccionFisica, "Contenido", req.Contenido)
+	slog.Info("Payload recibido de CPU", "PID", req.PID, "Direccion Fisica", req.DireccionFisica)
 	if err != nil {
 		http.Error(w, "JSON inválido: "+err.Error(), http.StatusBadRequest)
 		return
@@ -1139,11 +1140,9 @@ func (gm *GestorMemoria) HandlerEscribirUsuario(w http.ResponseWriter, r *http.R
 	}
 
 	// Escribir la página completa en memoria física
-	slog.Info("Estoy escribiendo la pagina en memoria fisica")
 	copy(gm.Memoria.Datos[req.DireccionFisica:], req.Contenido)
 
 	// Marcar marcos como ocupados
-	slog.Info("Estoy marcando marcos como ocupados")
 	marco := req.DireccionFisica / uint32(gm.Config.PageSize)
 	gm.Mutex.Lock()
 	if int(marco) >= 0 && int(marco) < len(gm.MarcosLibres) {
@@ -1173,6 +1172,7 @@ func (gm *GestorMemoria) HandlerEscribirUsuario(w http.ResponseWriter, r *http.R
 // Handler para leer página completa
 func (gm *GestorMemoria) HandlerLeerPagina(w http.ResponseWriter, r *http.Request) {
 	dirStr := r.URL.Query().Get("direccion")
+	slog.Info("Estoy en Leer Pagina Completa", "Direccion", dirStr)
 	dir, err := strconv.Atoi(dirStr)
 	if err != nil {
 		http.Error(w, "Dirección inválida", http.StatusBadRequest)
