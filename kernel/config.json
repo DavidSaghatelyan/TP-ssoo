@@ -4,7 +4,7 @@
     "ip_kernel": "192.168.1.81",
     "port_kernel": 8002,
     "ip_cpu": "192.168.1.77",
-    "scheduler_algorithm": "FIFO",
+    "scheduler_algorithm": "SJF",
     "ready_ingress_algorithm": "FIFO",
     "alpha": 1,
     "initial_estimate": 1000,
