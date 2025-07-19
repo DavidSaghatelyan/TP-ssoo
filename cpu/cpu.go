@@ -367,7 +367,6 @@ func (mmu *MMU) EscribirEnMemoria(dirFisica uint32, contenido []byte, pid int) e
 		"contenido":        contenido,
 	}
 	jsonData, err := json.Marshal(payload)
-	Logger.Info(fmt.Sprintf("Payload a Memoria", "pid", pid, "direccion_fisica", dirFisica, "contenido", contenido))
 
 	if err != nil {
 		return fmt.Errorf("fallo serializando payload: %w", err)
@@ -376,13 +375,13 @@ func (mmu *MMU) EscribirEnMemoria(dirFisica uint32, contenido []byte, pid int) e
 	url := fmt.Sprintf("http://%s:%d/escribir_memoria_usuario", configM.IPMemory, configM.PortMemory)
 	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
 	if err != nil {
-		Logger.Info(fmt.Sprintf("fallo al hacer POST a Memoria: %v", err))
+		Logger.Error(fmt.Sprintf("fallo al hacer POST a Memoria: %v", err))
 		return fmt.Errorf("fallo al hacer POST a Memoria: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		Logger.Info(fmt.Sprintf("Memoria respondió con error: %s", resp.Status))
+		Logger.Error(fmt.Sprintf("Memoria respondió con error: %s", resp.Status))
 		return fmt.Errorf("memoria respondió con error: %s", resp.Status)
 	}
 
@@ -422,7 +421,6 @@ func (mmu *MMU) PedirContenidoPagina(pid int, pagina uint32) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fallo al leer contenido: %v", err)
 	}
-	Logger.Info("Retornando contenido")
 	return contenido, nil
 }
 
@@ -442,7 +440,6 @@ func handleDispatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	procesos[aux.PID] = &aux
-	slog.Info("Proceso recibido", "PID", procesos[aux.PID].PID, "PC", procesos[aux.PID].PC)
 	Logger.Info("Proceso recibido", "PID", procesos[aux.PID].PID, "PC", procesos[aux.PID].PC)
 
 	interrumpir = false
@@ -456,7 +453,6 @@ func handleDispatch(w http.ResponseWriter, r *http.Request) {
 
 // preguntar para que sirve YIELD
 func cicloDeInstruccion(pid int) {
-	slog.Info("Entrando al ciclo de instrucción", "PID", procesos[pid].PID, "PC", procesos[pid].PC)
 	Logger.Info("Entrando al ciclo de instrucción", "PID", procesos[pid].PID, "PC", procesos[pid].PC)
 
 	for {
@@ -466,7 +462,6 @@ func cicloDeInstruccion(pid int) {
 			timestamp := time.Now().UnixMilli() // tiempo en milisegundos
 
 			Logger.Info("Proceso interrumpido", "PID", pid, "PC", procesos[pid].PC, "timestamp", timestamp)
-			slog.Info("Proceso interrumpido", "PID", pid, "PC", procesos[pid].PC, "timestamp", timestamp)
 
 			payload := map[string]interface{}{
 				"pid": pid,
@@ -631,7 +626,6 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 
 	case "WRITE":
 
-		Logger.Info("Entre a WRITE")
 		if len(inst.Args) < 2 {
 			Logger.Error("WRITE mal formada")
 			slog.Error("WRITE mal formada")
@@ -639,7 +633,6 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 		}
 
 		// Paso a numero
-		Logger.Info("Obteniendo argumentos", "Arg 0", inst.Args[0], "Arg 1", inst.Args[1])
 		dirLogica, err := strconv.ParseUint(inst.Args[0], 10, 32)
 		if err != nil {
 			Logger.Error("WRITE: dirección inválida")
@@ -651,14 +644,12 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 		dirLogicaUint := uint32(dirLogica)
 
 		// Traducción a dirección física, obtenemos marco (desde TLB o memoria)
-		Logger.Info("Traduciendo a Direccion Fisica", "Direccion Logica", dirLogicaUint)
 		dirFisica, err := mmu.Traducir(pcb.PID, dirLogicaUint)
 		if err != nil {
 			Logger.Error(fmt.Sprintf("Fallo en traducción de WRITE: %v", err))
 			slog.Error(fmt.Sprintf("Fallo en traducción de WRITE: %v", err))
 			return
 		}
-		Logger.Info("Determinando pagina y offset", "Direccion Fisica", dirFisica)
 		// Determinar página y offset
 		tamPagina := mmu.TamPagina
 		pagina := dirLogicaUint / uint32(tamPagina)
@@ -670,7 +661,6 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 			Logger.Error(fmt.Sprintf("Fallo al obtener página en WRITE: %v", err))
 			return
 		}
-		Logger.Info("Contenido pagina", "Contenido", contenido)
 
 		// Validación de espacio
 		if len(contenido[:offset])+len(dato) > len(contenido) {

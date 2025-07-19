@@ -205,7 +205,8 @@ func main() {
 
 	go func() {
 		sig := <-sigs
-		slog.Info(fmt.Sprintf("## PID: %d - Fin de IO por señal: %s", os.Getpid(), sig))
+		slog.Info(fmt.Sprintf("## Fin de IO por señal: %s", sig))
+		finalizarInstancia(*name, *puerto)
 		os.Exit(0)
 	}()
 
