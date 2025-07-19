@@ -652,6 +652,12 @@ func (gm *GestorMemoria) EscribirUsuario(pid int, dirLogica uint32, valor byte) 
 	proceso.EscriturasMemoria++
 
 	gm.Memoria.Datos[dirFisica] = valor
+
+	// Marcar el marco como ocupado
+	nroMarco := dirFisica / gm.Config.PageSize
+	if nroMarco >= 0 && nroMarco < len(gm.MarcosLibres) {
+		gm.MarcosLibres[nroMarco] = true
+	}
 	return nil
 }
 
