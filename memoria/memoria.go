@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
@@ -146,8 +145,6 @@ func CrearMemoria(config Config) MemoriaFisica {
 type EntradaSwap struct {
 	Pagina int   // número de página en swap
 	Offset int64 // posición dentro del archivo swap
-	Tamaño int   // tamaño en bytes de la página
-	// otros campos que necesites
 }
 
 // Valido que la dirección apunte al espacio de usuario
@@ -419,37 +416,54 @@ func (gm *GestorMemoria) SuspenderProceso(pid int) (string, error) {
 		return "", fmt.Errorf("el proceso %d no tiene marcos asignados", pid)
 	}
 
-	//swapFile := filepath.Join(gm.Config.SwapfilePath, fmt.Sprintf("%d.swap", pid))
-	file, err := os.Create(gm.Config.SwapfilePath)
+	// Abrir swapfile en modo lectura/escritura, sin truncar
+	file, err := os.OpenFile(gm.Config.SwapfilePath, os.O_RDWR, 0666)
 	if err != nil {
-		slog.Error("No se pudo crear el archivo swap")
-		return "", fmt.Errorf("no se pudo crear archivo swap: %w", err)
+		return "", fmt.Errorf("no se pudo abrir archivo swap: %w", err)
 	}
 	defer file.Close()
-	proceso.AccesosSwap++
-	for _, marco := range marcos {
+
+	pageSize := gm.Config.PageSize
+	offsetBase := int64(pid) * 10000 // ← podés usar una fórmula más robusta si querés evitar colisiones
+
+	var entradasSwap []EntradaSwap
+
+	for i, marco := range marcos {
 		inicio := marco * gm.Config.PageSize
 		fin := inicio + gm.Config.PageSize
 		if fin > len(gm.Memoria.Datos) {
 			fin = len(gm.Memoria.Datos)
 		}
 
-		// Escribimos solo la parte útil (como líneas de instrucciones)
-		contenido := strings.TrimRight(string(gm.Memoria.Datos[inicio:fin]), "\x00")
-		if _, err := file.WriteString(contenido + "\n"); err != nil {
-			return "", fmt.Errorf("error al escribir en archivo swap: %w", err)
+		offset := offsetBase + int64(i*pageSize)
+		contenido := gm.Memoria.Datos[inicio:fin]
+
+		// Escribir en archivo en esa posición
+		if _, err := file.WriteAt(contenido, offset); err != nil {
+			return "", fmt.Errorf("error al escribir en swap: %w", err)
 		}
 
+		// Guardar entrada de swap
+		entradasSwap = append(entradasSwap, EntradaSwap{
+			Pagina: i,
+			Offset: offset,
+		})
+
 		// Limpiar memoria física
-		for i := inicio; i < fin; i++ {
-			gm.Memoria.Datos[i] = 0
+		for j := inicio; j < fin; j++ {
+			gm.Memoria.Datos[j] = 0
 		}
 	}
 
-	// Podríamos eliminar temporalmente la asignación de marcos
+	// Guardar las entradas en el mapa global
+	gm.UsoSwap[pid] = entradasSwap
+
+	// Liberar marcos utilizados
 	gm.liberarMarcos(proceso.TablaRaiz)
 
 	slog.Info("Proceso suspendido ", "PID", pid)
+	proceso.AccesosSwap++
+
 	return "OK", nil
 }
 
