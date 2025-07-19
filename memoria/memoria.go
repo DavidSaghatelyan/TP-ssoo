@@ -410,7 +410,7 @@ func (gm *GestorMemoria) SuspenderProceso(pid int) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("proceso %d no encontrado", pid)
 	}
-
+	slog.Info(fmt.Sprintf("## %d Entre al suspender ", pid))
 	marcos := gm.obtenerMarcosProceso(proceso.TablaRaiz)
 	if len(marcos) == 0 {
 		return "", fmt.Errorf("el proceso %d no tiene marcos asignados", pid)
@@ -614,16 +614,19 @@ func (gm *GestorMemoria) FinalizarProceso(pid int) (string, error) {
 	)
 
 	// Liberar marcos usados: recorremos las tablas y marcamos los marcos como libres
-	liberados := gm.liberarMarcos(proceso.TablaRaiz)
+	//liberados := gm.liberarMarcos(proceso.TablaRaiz)
+	gm.LiberarMarcosDeProceso(proceso.PID, gm.Config.NumberOfLevels)
 	delete(gm.Procesos, pid)
+	slog.Info("Libere los marcos")
 
 	// Eliminar archivo swap si existe
 	swapFile := filepath.Join(gm.Config.SwapfilePath, fmt.Sprintf("%d.swap", pid))
 	if err := os.Remove(swapFile); err != nil && !os.IsNotExist(err) {
 		return "", fmt.Errorf("error al eliminar archivo swap: %w", err)
 	}
+	slog.Info("Libere los el swapp")
 	proceso.AccesosSwap++
-	return fmt.Sprintf("OK (%d marcos liberados)", liberados), nil
+	return fmt.Sprintf("OK (marcos liberados)"), nil
 }
 
 func (gm *GestorMemoria) liberarMarcos(tabla *Tabla) int {
