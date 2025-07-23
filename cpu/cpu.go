@@ -126,12 +126,17 @@ func (mmu *MMU) Traducir(pid int, dirLogica uint32) (dirFisica uint32, err error
 	// 1. Buscar en TLB
 	if marco, ok := mmu.TLB.Buscar(pid, parsed.Pagina); ok {
 		Logger.Info(fmt.Sprintf("PID:%d - TLB HIT - Página:%d", pid, parsed.Pagina))
+		//Logger.Info(fmt.Sprintf("Las entradasTLB que hay son:%v", mmu.TLB.Entradas))
+		//Logger.Info(fmt.Sprintf("Las entradasTLB que hay son PID:%v, time:%v", mmu.TLB.Entradas[1].PID, mmu.TLB.Entradas[1].UltimoUso))
+		//Logger.Info(fmt.Sprintf("Las entradasTLB que hay son PID:%v, time:%v", mmu.TLB.Entradas[2].PID, mmu.TLB.Entradas[2].UltimoUso))
+		//Logger.Info(fmt.Sprintf("Las entradasTLB que hay son PID:%v, time:%v", mmu.TLB.Entradas[3].PID, mmu.TLB.Entradas[3].UltimoUso))
 		return marco * mmu.TamPagina, nil
 	}
 
 	// 2. Pedir a Memoria el marco para esa página
 	marco, err := mmu.ConsultarPaginaEnMemoria(pid, parsed.Pagina)
 	Logger.Info(fmt.Sprintf("PID:%d - TLB MISS - Página:%d", pid, parsed.Pagina))
+	//Logger.Info(fmt.Sprintf("Las entradasTLB que hay son:%v", mmu.TLB.Entradas))
 	if err != nil {
 		return 0, err // puede ser page fault
 	}
@@ -148,10 +153,14 @@ func (mmu *MMU) Traducir(pid int, dirLogica uint32) (dirFisica uint32, err error
 
 /*FUNCIONES TLB*/
 func (tlb *TLB) Buscar(pid int, pagina uint32) (uint32, bool) {
-	for _, entrada := range tlb.Entradas {
+	for i, entrada := range tlb.Entradas {
 		if entrada.PID == pid && entrada.Pagina == pagina {
 			if tlb.Reemplazo == "LRU" {
-				entrada.UltimoUso = time.Now()
+				Logger.Info("EStoy actualizando el ultimo uso")
+				//el error de LRU estaba acá, creabamos una copia con el for de las entradas, no actualizabamos de verdad
+				//entrada.UltimoUso = time.Now() xD
+				tlb.Entradas[i].UltimoUso = time.Now()
+				Logger.Info(fmt.Sprintf("ya lo actualicé, el ultimo uso de esta entrada con pid:%d es UltimoUSo:%v", entrada.PID, entrada.UltimoUso))
 			}
 			// ¡TLB hit!
 			return entrada.Marco, true
@@ -194,6 +203,7 @@ func (tlb *TLB) Agregar(pid int, pagina uint32, marco uint32) {
 				if entrada.UltimoUso.Before(menorUso) {
 					menorUso = entrada.UltimoUso
 					indiceVictima = i
+					Logger.Info(fmt.Sprintf("estamos iterando menor usos para encontrar victima, entrada actual:%v, uso nuevo:%v", menorUso, nuevo.UltimoUso))
 				}
 			}
 			tlb.Entradas = append(tlb.Entradas[:indiceVictima], append([]EntradaTLB{nuevo}, tlb.Entradas[indiceVictima+1:]...)...)
