@@ -175,7 +175,7 @@ func (tlb *TLB) Agregar(pid int, pagina uint32, marco uint32) {
 		PID:       pid,
 		Pagina:    pagina,
 		Marco:     marco,
-		UltimoUso: time.Now(),
+		UltimoUso: time.Now(), //xD
 	}
 	// Si ya existe, actualizar
 	for i, entrada := range tlb.Entradas {
@@ -574,7 +574,7 @@ func fetch(pid int, pc int) (string, error) {
 	return instruccionJSON.Instruccion, nil
 }
 func decode(instruccion string) (*InstruccionDecodificada, error) {
-	partes := strings.Fields(instruccion)
+	partes := strings.Fields(instruccion) //??
 	if len(partes) == 0 {
 		slog.Error("instrucción vacía", "error", errors.New("instrucción vacía"))
 
@@ -998,7 +998,7 @@ func main() {
 	http.HandleFunc("/interrupt", handleInterrupt) //localhost:123.99.900:8080/interrupt
 	id := flag.Int("id", 0, "ID de la CPU")
 	puerto := flag.Int("puerto", 0, "Puerto donde escucha esta CPU")
-	configF := flag.String("archivoConfig", "", "Archivo donde lee esta CPU")
+	configF := flag.String("config", "", "Archivo donde lee esta CPU")
 	flag.Parse()
 
 	if *puerto == 0 || *id == 0 || *configF == "" {
