@@ -747,9 +747,11 @@ func finalizarProceso(pcb *PCB) {
 
 	// Ahora sí: pasar otro proceso de NEW a READY
 	intentarInicializarSiguiente()
-	if !colaReady.IsEmpty() {
-		siguiente := colaReady.Dequeue()
-		ejecutarProceso(siguiente.PID, siguiente.ProgramCounter)
+	if hayCpuLibre() {
+		if !colaReady.IsEmpty() {
+			siguiente := colaReady.Dequeue()
+			ejecutarProceso(siguiente.PID, siguiente.ProgramCounter)
+		}
 	}
 	slog.Info("Terminé de finalizar el proceso", "PID", pcb.PID)
 }
@@ -812,6 +814,12 @@ func handleFinIO(w http.ResponseWriter, r *http.Request) {
 			for !colaBloqueadosIO[data.Name].IsEmpty() {
 				siguiente := colaBloqueadosIO[data.Name].Dequeue() // el primero
 				finalizarProceso(processes[siguiente.PID-1])
+			}
+			if hayCpuLibre() {
+				if !colaReady.IsEmpty() {
+					siguiente := colaReady.Dequeue()
+					ejecutarProceso(siguiente.PID, siguiente.ProgramCounter)
+				}
 			}
 			delete(colaBloqueadosIO, data.Name)
 			delete(dispositivosIO, data.Name)
@@ -1003,11 +1011,11 @@ func InstanciasDisponibles(nombre string) int {
 func pasarAready(proceso *PCB) {
 	proceso.CambiarEstado("READY")
 	colaReady.Enqueue(proceso)
-	slog.Info("Antes de ordenar largo cola", "largo", colaReady.Length())
+	//slog.Info("Antes de ordenar largo cola", "largo", colaReady.Length())
 	if configKer.Scheduler_algorithm != "FIFO" {
 		slog.Info("Proceso en READY", "PID", proceso.PID, "BurstEstimate", proceso.BurstEstimate)
 		ordenarReadyPorRafaga()
-		slog.Info("Luego de ordenar largo cola", "largo", colaReady.Length())
+		//slog.Info("Luego de ordenar largo cola", "largo", colaReady.Length())
 	}
 	if configKer.Scheduler_algorithm == "SRT" {
 		slog.Info("Verifico desalojo")
@@ -1025,14 +1033,12 @@ func manejarIO(pid int, nombreIO string, tiempo int, inst int) {
 		slog.Error("Error al serializar JSON para IO", "PID", pid, "error", err)
 		return
 	}
-	slog.Info("Previo mandar POST a IO")
 	url := fmt.Sprintf("http://%s:%d/io", ip, puerto)
 	resp, err := http.Post(url, "application/json; charset=utf-8", bytes.NewBuffer(jsonReq))
 	if err != nil {
 		fmt.Errorf("Error al hacer POST to IO: ", "PID", pid, "error", err)
 		return
 	}
-	slog.Info("Despues mandar POST a IO")
 	defer manejarRespuestaDeIo(pid, nombreIO, inst, resp)
 }
 
