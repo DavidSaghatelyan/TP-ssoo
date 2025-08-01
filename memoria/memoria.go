@@ -151,7 +151,7 @@ type EntradaSwap struct {
 func ValidarAcceso(dirFisica int, memoria MemoriaFisica) error {
 	/*if dirFisica < memoria.InicioUsuario || dirFisica > memoria.FinUsuario {
 		return errors.New("acceso no autorizado: fuera del espacio de usuario")
-	}*/ 
+	}*/
 	return nil
 }
 
@@ -495,7 +495,7 @@ func (gm *GestorMemoria) DesSuspenderProceso(pid int) (string, error) {
 
 	// 1. Liberar marcos previamente asignados
 	gm.LiberarMarcosDeProceso(pid, gm.Config.NumberOfLevels)
-
+	slog.Info("Liberar marcos ok")
 	// 2. Crear nuevo proceso con nueva tabla
 	proceso := &Proceso{
 		PID:       pid,
@@ -503,18 +503,21 @@ func (gm *GestorMemoria) DesSuspenderProceso(pid int) (string, error) {
 		PC:        procesoAnterior.PC,
 	}
 	// 3. Restaurar desde SWAP
-	swapFile, err := os.Open(gm.Config.SwapfilePath)
+	swapFile, err := os.OpenFile(gm.Config.SwapfilePath, os.O_CREATE|os.O_RDWR, 0666)
+	//swapFile, err := os.Open(gm.Config.SwapfilePath)
 	if err != nil {
 		return "", fmt.Errorf("no se pudo abrir el archivo de swap: %w", err)
 	}
 	defer swapFile.Close()
+	slog.Info("Abrir de swap ok")
 	entradasSwap, ok := gm.UsoSwap[pid]
 	if !ok {
 		return "", fmt.Errorf("no hay entradas de swap para PID %d", pid)
 	}
+	slog.Info("Hay entradas para PID")
 	tamPagina := gm.Config.PageSize
 	buffer := make([]byte, tamPagina)
-
+	slog.Info("Restaurar de swap ok")
 	for _, entrada := range entradasSwap {
 		// Leer la página desde offset en archivo swap
 		_, err := swapFile.ReadAt(buffer, entrada.Offset)
@@ -541,6 +544,7 @@ func (gm *GestorMemoria) DesSuspenderProceso(pid int) (string, error) {
 		// }
 	}
 	// 4. Liberar las entradas de swap para este proceso
+	slog.Info("Salir del for")
 	delete(gm.UsoSwap, pid)
 
 	// 5. Actualizar mapa de procesos
@@ -623,7 +627,7 @@ func (gm *GestorMemoria) FinalizarProceso(pid int) (string, error) {
 	//liberados := gm.liberarMarcos(proceso.TablaRaiz)
 	gm.LiberarMarcosDeProceso(proceso.PID, gm.Config.NumberOfLevels)
 	delete(gm.Procesos, pid)
-	slog.Info("Libere los marcos")
+	slog.Info("Libere los marcos", "Cantidad libres", gm.cantidadMarcosLibres())
 
 	// Eliminar archivo swap si existe
 	swapFile := filepath.Join(gm.Config.SwapfilePath, fmt.Sprintf("%d.swap", pid))
