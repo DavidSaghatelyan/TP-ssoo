@@ -397,7 +397,7 @@ func handleSyscall(w http.ResponseWriter, r *http.Request) {
 			slog.Error("PC inválido", "valor", syscall.Params[0])
 			return
 		}
-		processes[syscall.PID-1].ProgramCounter = pc + 1 //Actualizo ProgramCounter
+		processes[syscall.PID-1].ProgramCounter = pc //Actualizo ProgramCounter
 		rafaga, err := strconv.Atoi(syscall.Params[3])
 		if err != nil {
 			slog.Error("Ráfaga inválida", "valor", syscall.Params[3])
@@ -457,7 +457,7 @@ func handleSyscall(w http.ResponseWriter, r *http.Request) {
 			slog.Error("PC inválido", "valor", syscall.Params[0])
 			return
 		}
-		processes[syscall.PID-1].ProgramCounter = pc + 1 //Actualizo ProgramCounter
+		processes[syscall.PID-1].ProgramCounter = pc //Actualizo ProgramCounter
 		rafaga, err := strconv.Atoi(syscall.Params[1])
 		if err != nil {
 			slog.Error("Ráfaga inválida", "valor", syscall.Params[1])

@@ -794,6 +794,7 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 		slog.Info("Solicita operación de IO por ", "PID", pcb.PID, "dispositivo", dispositivo, "duracion", duracion)
 
 		timestamp := time.Now().UnixMilli() // tiempo en milisegundos
+		pcb.PC++
 		payload := map[string]interface{}{
 			"pid": pcb.PID,
 			"params": []string{
@@ -859,6 +860,7 @@ func execute(inst *InstruccionDecodificada, pcb *Proceso, mmu *MMU) {
 		//acá mando un post(sysc) a kernel, informando de que se ejecuto DUMP_MEMORY
 		Logger.Info("Ejecuta DUMP_MEMORY", "PID", pcb.PID)
 		timestamp := time.Now().UnixMilli() // tiempo en milisegundos
+		pcb.PC++
 		payload := map[string]interface{}{
 			"pid": pcb.PID,
 			"params": []string{
