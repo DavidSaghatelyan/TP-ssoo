@@ -429,10 +429,10 @@ func (gm *GestorMemoria) SuspenderProceso(pid int) (string, error) {
 	slog.Info(fmt.Sprintf("## %d Entre al suspender ", pid))
 	//marcos := gm.obtenerMarcosProceso(proceso.TablaRaiz)
 	marcos := ObtenerMarcosAsignados(proceso.TablaRaiz, 1, gm.Config.NumberOfLevels)
-	if len(marcos) == 0 {
+	*/if len(marcos) == 0 {
 		return "", fmt.Errorf("el proceso %d no tiene marcos asignados", pid)
 	}
-
+	*/
 	// Abrir swapfile en modo lectura/escritura, sin truncar
 	file, err := os.OpenFile(gm.Config.SwapfilePath, os.O_CREATE|os.O_RDWR, 0666)
 	if err != nil {
