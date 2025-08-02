@@ -8,6 +8,6 @@
     "ready_ingress_algorithm": "FIFO",
     "alpha": 1,
     "initial_estimate": 1000,
-    "suspension_time": 120000,
+    "suspension_time": 1200000,
     "log_level": "INFO"
 }
