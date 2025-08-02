@@ -5,7 +5,7 @@
     "port_kernel": 8002,
     "ip_cpu": "192.168.1.63",
     "scheduler_algorithm": "FIFO",
-    "ready_ingress_algorithm": "FIFO",
+    "ready_ingress_algorithm": "PMCP",
     "alpha": 1,
     "initial_estimate": 10000,
     "suspension_time": 3000,
