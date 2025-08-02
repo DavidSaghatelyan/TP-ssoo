@@ -1043,7 +1043,7 @@ func manejarIO(pid int, nombreIO string, tiempo int, inst int) {
 		slog.Error("Error al hacer POST to IO", "PID", pid, "error", err)
 		return
 	}
-	slog.Info("Esperando respuesta IO")
+	slog.Info("Esperando respuesta IO","PID",pid)
 	defer manejarRespuestaDeIo(pid, nombreIO, inst, resp)
 }
 
