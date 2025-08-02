@@ -7,7 +7,7 @@
     "tlb_entries": 4,
     "tlb_replacement": "FIFO",
     "cache_entries": 0,
-    "cache_replacement": "CLOCK",
+    "cache_replacement": "LRU",
     "cache_delay": 250,
     "log_level": "DEBUG",
     "ciclo_cpu_ms": 100,
