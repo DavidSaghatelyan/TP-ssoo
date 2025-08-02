@@ -4,10 +4,10 @@
     "ip_kernel": "192.168.1.68",
     "port_kernel": 8002,
     "ip_cpu": "192.168.1.63",
-    "scheduler_algorithm": "SRT",
+    "scheduler_algorithm": "FIFO",
     "ready_ingress_algorithm": "FIFO",
     "alpha": 1,
-    "initial_estimate": 1000,
-    "suspension_time": 1200000,
+    "initial_estimate": 10000,
+    "suspension_time": 3000,
     "log_level": "INFO"
 }
