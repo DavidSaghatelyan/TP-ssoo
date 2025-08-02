@@ -1040,7 +1040,7 @@ func manejarIO(pid int, nombreIO string, tiempo int, inst int) {
 	slog.Info("Pre hacer post")
 	resp, err := http.Post(url, "application/json; charset=utf-8", bytes.NewBuffer(jsonReq))
 	if err != nil {
-		fmt.Errorf("Error al hacer POST to IO: ", "PID", pid, "error", err)
+		slog.Error("Error al hacer POST to IO", "PID", pid, "error", err)
 		return
 	}
 	slog.Info("Esperando respuesta IO")
