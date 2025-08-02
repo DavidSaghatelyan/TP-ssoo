@@ -782,12 +782,12 @@ func handleIO(w http.ResponseWriter, r *http.Request) {
 	if colaBloqueadosIO[data.Name] == nil {
 		colaBloqueadosIO[data.Name] = NewIoqueue()
 	}
+
 	if !colaBloqueadosIO[data.Name].IsEmpty() {
 		inst := InstanciasDisponibles(data.Name)
 		if inst != -1 {
 			siguiente := colaBloqueadosIO[data.Name].Dequeue()
-			slog.Info("Envio proceso a IO por IO nueva", "PID", siguiente.PID)
-			slog.Info("Envio proceso IO nueva", "PID", siguiente.PID,"dataName",data.Name,"tiempo", siguiente.time,"instancia",inst)
+			slog.Info("Envio proceso IO nueva", "PID", siguiente.PID, "dataName", data.Name, "tiempo", siguiente.time, "instancia", inst)
 			manejarIO(siguiente.PID, data.Name, siguiente.time, inst)
 		}
 	}
@@ -1040,10 +1040,10 @@ func manejarIO(pid int, nombreIO string, tiempo int, inst int) {
 	slog.Info("Pre hacer post")
 	resp, err := http.Post(url, "application/json; charset=utf-8", bytes.NewBuffer(jsonReq))
 	if err != nil {
-		slog.Error("Error al hacer POST to IO", "PID", pid, "error", err)
+		fmt.Errorf("Error al hacer POST to IO", "PID", pid, "error", err)
 		return
 	}
-	slog.Info("Esperando respuesta IO","PID",pid)
+	slog.Info("Esperando respuesta IO", "PID", pid)
 	defer manejarRespuestaDeIo(pid, nombreIO, inst, resp)
 }
 

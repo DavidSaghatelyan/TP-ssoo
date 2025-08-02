@@ -178,6 +178,18 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Iniciamos el servidor
+	go func() {
+
+		addr := fmt.Sprintf(":%d", *puerto)
+		err = http.ListenAndServe(addr, nil)
+		if err != nil {
+			slog.Error("Error al iniciar el servidor de IO", "error", err)
+			return
+		}
+	}()
+	slog.Info("servidor de IO iniciado con el nombre "+*name+"...", "puerto", *puerto)
+
 	p.Name = *name
 	p.Ip_io = config.Ip_io
 	p.Port_io = *puerto
@@ -210,17 +222,6 @@ func main() {
 		os.Exit(0)
 	}()
 
-	// Iniciamos el servidor
-	go func() {
-
-		addr := fmt.Sprintf(":%d", *puerto)
-		err = http.ListenAndServe(addr, nil)
-		if err != nil {
-			slog.Error("Error al iniciar el servidor de IO", "error", err)
-			return
-		}
-	}()
-	slog.Info("servidor de IO iniciado con el nombre "+*name+"...", "puerto", *puerto)
 	fmt.Scanln()
 
 	finalizarInstancia(*name, *puerto)
