@@ -787,6 +787,7 @@ func handleIO(w http.ResponseWriter, r *http.Request) {
 		if inst != -1 {
 			siguiente := colaBloqueadosIO[data.Name].Dequeue()
 			slog.Info("Envio proceso a IO por IO nueva", "PID", siguiente.PID)
+			slog.Info("Envio proceso IO nueva", "PID", siguiente.PID,"dataName",data.Name,"tiempo", siguiente.time,"instancia",inst)
 			manejarIO(siguiente.PID, data.Name, siguiente.time, inst)
 		}
 	}
