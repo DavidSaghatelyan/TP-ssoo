@@ -11,5 +11,5 @@
     "cache_delay": 250,
     "log_level": "DEBUG",
     "ciclo_cpu_ms": 100,
-    "page_size": 64
+    "page_size": 32
 }
