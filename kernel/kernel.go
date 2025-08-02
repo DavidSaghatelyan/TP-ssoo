@@ -1030,17 +1030,20 @@ func manejarIO(pid int, nombreIO string, tiempo int, inst int) {
 	dispositivosIO[nombreIO][inst].Pid = pid
 	ip := dispositivosIO[nombreIO][inst].Ip
 	puerto := dispositivosIO[nombreIO][inst].Port
+	slog.Info("Pre hacer json")
 	jsonReq, err := json.Marshal(map[string]interface{}{"time": tiempo, "pid": pid})
 	if err != nil {
 		slog.Error("Error al serializar JSON para IO", "PID", pid, "error", err)
 		return
 	}
 	url := fmt.Sprintf("http://%s:%d/io", ip, puerto)
+	slog.Info("Pre hacer post")
 	resp, err := http.Post(url, "application/json; charset=utf-8", bytes.NewBuffer(jsonReq))
 	if err != nil {
 		fmt.Errorf("Error al hacer POST to IO: ", "PID", pid, "error", err)
 		return
 	}
+	slog.Info("Esperando respuesta IO")
 	defer manejarRespuestaDeIo(pid, nombreIO, inst, resp)
 }
 
